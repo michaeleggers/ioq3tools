@@ -327,17 +327,25 @@ write_vscode_project() {
     #  - windowed and no mouse grab, so you can use the mouse at a breakpoint
     #  - vm_* 0 loads the game code as native libraries, so you can
     #    step into cgame / game / ui as well
+    #  - fs_homepath points at build/Debug, so stale paks in the user's
+    #    home folder (~/Library/Application Support/Quake3 or ~/.q3a)
+    #    can't override the ones linked into the build. Name and value
+    #    must be separate args: the engine quotes any arg with a space.
     local args='"+set", "r_fullscreen", "0",
                 "+set", "in_nograb", "1",
                 "+set", "sv_pure", "0",
                 "+set", "vm_game", "0",
                 "+set", "vm_cgame", "0",
-                "+set", "vm_ui", "0"'
+                "+set", "vm_ui", "0",
+                "+set", "fs_homepath", "${workspaceFolder}/build/Debug"'
 
     local program debugger_block extensions
     if [ "$OS" = "Darwin" ]; then
         program='${workspaceFolder}/build/Debug/ioquake3.app/Contents/MacOS/ioquake3'
-        debugger_block='"type": "lldb",'
+        # sourceLanguages: the engine is C. Without it CodeLLDB assumes C++
+        # and stops in __cxa_throw on exceptions Apple's GL driver throws.
+        debugger_block='"type": "lldb",
+            "sourceLanguages": ["c"],'
         extensions='"vadimcn.vscode-lldb", "ms-vscode.cpptools"'
     else
         program='${workspaceFolder}/build/Debug/ioquake3'

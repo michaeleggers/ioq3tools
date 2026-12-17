@@ -324,7 +324,9 @@ write_vscode_project() {
     mkdir -p "$vsdir"
 
     # Engine arguments for debugging:
-    #  - windowed and no mouse grab, so you can use the mouse at a breakpoint
+    #  - windowed and no mouse grab, sometimes useful if you don't
+    #    want the mouse to be captured all the time you hover over
+    #    the quake 3 window. Turned off (0) by default.
     #  - vm_* 0 loads the game code as native libraries, so you can
     #    step into cgame / game / ui as well
     #  - fs_homepath points at build/Debug, so stale paks in the user's
@@ -332,7 +334,7 @@ write_vscode_project() {
     #    can't override the ones linked into the build. Name and value
     #    must be separate args: the engine quotes any arg with a space.
     local args='"+set", "r_fullscreen", "0",
-                "+set", "in_nograb", "1",
+                "+set", "in_nograb", "0",
                 "+set", "sv_pure", "0",
                 "+set", "vm_game", "0",
                 "+set", "vm_cgame", "0",

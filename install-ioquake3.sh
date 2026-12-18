@@ -586,6 +586,15 @@ fi
 
 # --- Linux desktop launcher ---
 if [ "$OS" = "Linux" ]; then
+
+DESKTOP_LAUNCHER=0
+if ask_choice "Create desktop launcher (clickable icon)?
+Yes: Create desktop launcher
+No:  Don't create desktop launcher" "Yes" "No"; then
+    DESKTOP_LAUNCHER=1
+fi
+
+if [ "$DESKTOP_LAUNCHER" = "1" ]; then
     APPS="$HOME/.local/share/applications"
     mkdir -p "$APPS"
     cat >"$APPS/ioquake3.desktop" <<EOF
@@ -600,14 +609,19 @@ Terminal=false
 Categories=Game;ActionGame;
 EOF
 fi
+fi
 
 # --- Done ---
 if [ "$OS" = "Darwin" ]; then
     START="Start it with:
 $INSTALL_DIR/ioquake3.app"
 else
-    START="Start it from your application menu, or with:
-$INSTALL_DIR/ioquake3"
+    if [ "$DESKTOP_LAUNCHER" = "1" ]; then
+        START="Start it from your application menu, or with:
+    $INSTALL_DIR/ioquake3"
+        else
+        START="Start it with: $INSTALL_DIR/ioquake3"
+    fi
 fi
 
 msg_info "ioquake3 is installed in:

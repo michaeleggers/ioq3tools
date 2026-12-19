@@ -17,6 +17,9 @@ REM  Debug mode keeps the source visible, builds with debug symbols and
 REM  creates a VS Code project: open it, press F5 and step through the
 REM  engine. Debugging uses the MSVC debugger (cppvsdbg) when building
 REM  with Visual Studio, or gdb (cppdbg) when building with MinGW.
+REM  When building with Visual Studio the build folder also holds a
+REM  Visual Studio solution (ioq3.sln); the installer offers to open it
+REM  if the Visual Studio IDE is installed (Build Tools alone has no IDE).
 REM =====================================================================
 
 setlocal EnableDelayedExpansion
@@ -357,6 +360,7 @@ echo.
 echo Debug setup:
 echo.
 echo   Source code: !SRC_DIR!
+if "%COMPILER%"=="msvc" echo   Visual Studio solution: !SRC_DIR!\build\ioq3.sln
 echo.
 echo   Open that folder in VS Code and press F5. It rebuilds the
 echo   changed files and starts the game in the debugger.
@@ -368,10 +372,31 @@ echo.
 echo   Good first breakpoint: main() in code/sys/sys_main.c
 echo.
 where code >nul 2>&1
-if errorlevel 1 goto done_msg
+if errorlevel 1 goto offer_vs_ide
 call :ask_yn "Open the source in VS Code now?"
-if errorlevel 1 goto done_msg
+if errorlevel 1 goto offer_vs_ide
 start "" code "!SRC_DIR!"
+
+:offer_vs_ide
+REM With MSVC the CMake build folder holds a Visual Studio solution. Offer
+REM it too, but only when the IDE is installed: Build Tools generate the
+REM .sln yet cannot open it.
+if not "%COMPILER%"=="msvc" goto done_msg
+set "VSLN="
+for /f "delims=" %%f in ('dir /b /s "%SRC_DIR%\build\*.sln" 2^>nul') do if not defined VSLN set "VSLN=%%f"
+if not defined VSLN goto done_msg
+set "VSDEVEN="
+if defined VSWHERE for /f "usebackq delims=" %%p in (`"%VSWHERE%" -latest -products * -property installationPath`) do set "VSDEVEN=%%p\Common7\IDE\devenv.exe"
+if not exist "!VSDEVEN!" (
+    echo.
+    echo The Visual Studio solution needs the Visual Studio IDE to open;
+    echo only Build Tools are installed, which cannot open it.
+    goto done_msg
+)
+echo.
+call :ask_yn "Open the solution in Visual Studio now?"
+if errorlevel 1 goto done_msg
+start "" "!VSDEVEN!" "!VSLN!"
 
 :done_msg
 

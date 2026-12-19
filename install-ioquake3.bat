@@ -29,7 +29,6 @@ set "PATCH_URL=https://files.ioquake3.org/quake3-latest-pk3s.zip"
 set "DEMO_URL=https://pythno.org/blog/posts/quake3_modding_quickstart/q3arena_demo/pak0.pk3"
 set "EULA_PAGE=https://ioquake3.org/extras/patch-data/"
 set "RETAIL_PAK0_MD5=1197ca3df1e65f3c380f8abc10ca43bf"
-set "SDL2_URL=https://libsdl.org/release/SDL2-devel-2.32.0-VC.zip"
 
 set "LOG=%TEMP%\ioq3-install-%RANDOM%.log"
 
@@ -84,14 +83,22 @@ if not defined PICKED (
     exit /b 1
 )
 set "PARENT=!PICKED!"
+REM The folder dialog reports a drive root as "D:\" with a trailing
+REM backslash. Appending "\ioquake3" would then give "D:\\ioquake3",
+REM and dir /s will not search through a doubled backslash (the build
+REM itself succeeds, but the binary search below comes up empty).
+if "!PARENT:~-1!"=="\" set "PARENT=!PARENT:~0,-1!"
 set "INSTALL_DIR=!PARENT!\ioquake3"
 if "%DEBUG_MODE%"=="1" (
     set "SRC_DIR=!INSTALL_DIR!\source"
 ) else (
     set "SRC_DIR=!INSTALL_DIR!\.source\ioq3"
 )
+REM mkdir reports an error when the folder already exists; a re-run after
+REM a failed install must work, so check for the folder instead of the
+REM exit code.
 mkdir "%INSTALL_DIR%\baseq3" >nul 2>&1
-if errorlevel 1 (
+if not exist "%INSTALL_DIR%\baseq3" (
     call :die "Cannot create !INSTALL_DIR!"
     exit /b 1
 )
@@ -145,12 +152,9 @@ REM ---------------------------------------------------------------------
 call :check_deps
 if errorlevel 1 exit /b 1
 
-REM SDL2 is required to build ioquake3. With MSVC we can fetch the
-REM official SDL2 VC development package automatically.
-if "%COMPILER%"=="msvc" (
-    call :ensure_sdl2
-    if errorlevel 1 exit /b 1
-)
+REM ioquake3 bundles internal SDL2 binaries for Windows in
+REM code\thirdparty, so no separate SDL2 download is needed. The build
+REM copies SDL2.dll next to ioquake3.exe; the installer copies it on.
 
 REM ---------------------------------------------------------------------
 REM  Get source
@@ -181,25 +185,23 @@ REM ---------------------------------------------------------------------
 REM Start from a clean build folder (a stale CMake cache breaks if the folder moved)
 if exist "%SRC_DIR%\build" rmdir /s /q "%SRC_DIR%\build" >nul 2>&1
 
-set "CMAKE_ARGS=-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+REM Each -D argument carries its own quotes: cmd splits unquoted "="
+REM inside call arguments, which would hand cmake "CMAKE_EXPORT_..."
+REM and "ON" as two separate arguments.
+set CMAKE_ARGS="-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
 
 REM The generator name contains spaces, so it must be expanded inside
 REM quotes at the call site (!GEN_NAME! unquoted would split it into
 REM separate arguments and cmake would only see the first word).
-REM TODO: Visual Stdio '17': the '17' is hard coded for now.
 set "GEN_NAME=MinGW Makefiles"
 set "GEN_EXTRA="
 if "%COMPILER%"=="msvc" (
-    set "GEN_NAME=Visual Studio 17 !VS_YEAR!"
+    set "GEN_NAME=!VS_GEN!"
     set "GEN_EXTRA=-A x64"
 )
-if "%COMPILER%"=="gcc" set "CMAKE_ARGS=!CMAKE_ARGS! -DCMAKE_BUILD_TYPE=!BUILD_TYPE!"
+if "%COMPILER%"=="gcc" set CMAKE_ARGS=!CMAKE_ARGS! "-DCMAKE_BUILD_TYPE=!BUILD_TYPE!"
 
-if defined SDL2_DIR (
-    call :run_step "Configuring build..." cmake -S "%SRC_DIR%" -B "%SRC_DIR%\build" -G "!GEN_NAME!" !GEN_EXTRA! !CMAKE_ARGS! "-DCMAKE_PREFIX_PATH=!SDL2_DIR!"
-) else (
-    call :run_step "Configuring build..." cmake -S "%SRC_DIR%" -B "%SRC_DIR%\build" -G "!GEN_NAME!" !GEN_EXTRA! !CMAKE_ARGS!
-)
+call :run_step "Configuring build..." cmake -S "%SRC_DIR%" -B "%SRC_DIR%\build" -G "!GEN_NAME!" !GEN_EXTRA! !CMAKE_ARGS!
 if errorlevel 1 (
     call :die "CMake configure failed. See the log file."
     exit /b 1
@@ -235,6 +237,25 @@ for %%f in ("%BINDIR%renderer_*.dll") do (
         call :die "Copying the renderers failed."
         exit /b 1
     )
+)
+
+REM The engine needs SDL2.dll next to it. The build copies it into the
+REM output folder; the bundled copy in the source tree is the fallback.
+set "SDL2DLL="
+for /f "delims=" %%f in ('dir /b /s "%SRC_DIR%\build\SDL2.dll" 2^>nul') do if not defined SDL2DLL set "SDL2DLL=%%f"
+if not defined SDL2DLL (
+    for %%d in (win64 win32) do (
+        if not defined SDL2DLL if exist "%SRC_DIR%\code\thirdparty\libs\%%d\SDL2.dll" set "SDL2DLL=%SRC_DIR%\code\thirdparty\libs\%%d\SDL2.dll"
+    )
+)
+if defined SDL2DLL (
+    copy /y "!SDL2DLL!" "%INSTALL_DIR%\" >nul || (
+        call :die "Copying SDL2.dll failed."
+        exit /b 1
+    )
+) else (
+    call :die "SDL2.dll was not found after the build."
+    exit /b 1
 )
 
 REM ---------------------------------------------------------------------
@@ -273,7 +294,7 @@ if !COPIED! LSS 8 (
 )
 
 REM Keep the license next to the data
-for /f "delims=" %%f in ('dir /b /s "%TMP_DL%\unpacked" 2^>nul ^| findstr /i /r "eula license") do (
+for /f "delims=" %%f in ('dir /b /s "%TMP_DL%\unpacked" 2^>nul ^| findstr /i /r "eula license"') do (
     copy /y "%%f" "%INSTALL_DIR%\" >nul 2>&1
 )
 rmdir /s /q "%TMP_DL%" >nul 2>&1
@@ -310,7 +331,7 @@ if errorlevel 1 goto skip_launcher
 set "DESKTOP_LAUNCHER=1"
 set "PS_TARGET=!INSTALL_DIR!\ioquake3.exe"
 set "PS_WORKDIR=!INSTALL_DIR!"
-set "PS_ICON=!SRC_DIR!\misc\quake3.ico"
+set "PS_ICON=!SRC_DIR!\misc\windows\quake3.ico"
 powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $lnk = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\ioquake3.lnk'); $lnk.TargetPath = $env:PS_TARGET; $lnk.WorkingDirectory = $env:PS_WORKDIR; if (Test-Path $env:PS_ICON) { $lnk.IconLocation = $env:PS_ICON }; $lnk.Save()" >nul 2>&1
 
 :skip_launcher
@@ -412,10 +433,11 @@ set "PS_FILE=%~1"
 for /f "usebackq" %%h in (`powershell -NoProfile -Command "(Get-FileHash -Algorithm MD5 -LiteralPath $env:PS_FILE).Hash.ToLower()"`) do set "MD5=%%h"
 exit /b 0
 
-REM Detects the compiler. Sets COMPILER (msvc or gcc) and VS_YEAR.
+REM Detects the compiler. Sets COMPILER (msvc or gcc) and VS_GEN (the
+REM full CMake generator name, e.g. "Visual Studio 17 2022").
 :detect_compiler
 set "COMPILER="
-set "VS_YEAR=2022"
+set "VS_GEN="
 set "VS_PATH="
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" goto detect_gcc
@@ -424,7 +446,13 @@ if defined VS_PATH (
     set "COMPILER=msvc"
     set "VS_VER="
     for /f "usebackq" %%v in (`"%VSWHERE%" -latest -property installationVersion`) do set "VS_VER=%%v"
-    if "!VS_VER:~0,2!"=="16" set "VS_YEAR=2019"
+    REM The generator name needs both the major version and the year:
+    REM VS2022 is "Visual Studio 17 2022", VS2019 is "Visual Studio 16 2019"
+    if "!VS_VER:~0,2!"=="16" (
+        set "VS_GEN=Visual Studio 16 2019"
+    ) else (
+        set "VS_GEN=Visual Studio 17 2022"
+    )
     exit /b 0
 )
 :detect_gcc
@@ -435,7 +463,7 @@ where gcc >nul 2>&1 && (
 exit /b 1
 
 REM Checks for git, cmake, curl and a compiler. Offers to install the
-REM missing ones with winget. Sets COMPILER and VS_YEAR.
+REM missing ones with winget. Sets COMPILER and VS_GEN.
 :check_deps
 call :detect_compiler
 set "MISSING="
@@ -483,40 +511,6 @@ if errorlevel 1 (
 )
 exit /b 0
 
-REM Downloads and unpacks the SDL2 VC development package (MSVC builds)
-:ensure_sdl2
-echo.
-echo The build needs the SDL2 development files.
-call :ask_yn "Download the SDL2 development package from libsdl.org and set it up automatically?"
-if errorlevel 1 (
-    call :die "SDL2 is required to build ioquake3. Get it from https://libsdl.org/download-2.0.php, then run the installer again."
-    exit /b 1
-)
-set "SDL2_DIR=%LOCALAPPDATA%\ioq3-sdl2"
-rmdir /s /q "%SDL2_DIR%" >nul 2>&1
-mkdir "%SDL2_DIR%" >nul 2>&1
-call :run_step "Downloading SDL2..." curl -fL -o "%TEMP%\ioq3-sdl2.zip" "%SDL2_URL%"
-if errorlevel 1 (
-    call :die "Downloading SDL2 failed. Get it manually from https://libsdl.org/download-2.0.php"
-    exit /b 1
-)
-set "PS_ZIP=%TEMP%\ioq3-sdl2.zip"
-set "PS_DEST=%SDL2_DIR%"
-call :run_step "Unpacking SDL2..." powershell -NoProfile -Command "Expand-Archive -LiteralPath $env:PS_ZIP -DestinationPath $env:PS_DEST -Force"
-set "SDL2_RC=%errorlevel%"
-del "%TEMP%\ioq3-sdl2.zip" >nul 2>&1
-if not "%SDL2_RC%"=="0" (
-    call :die "Unpacking SDL2 failed."
-    exit /b 1
-)
-set "SDL2_FOUND="
-for /d %%d in ("%SDL2_DIR%\SDL2-*") do set "SDL2_FOUND=%%~fd"
-if not defined SDL2_FOUND (
-    call :die "SDL2 folder not found after unpacking."
-    exit /b 1
-)
-set "SDL2_DIR=!SDL2_FOUND!"
-exit /b 0
 
 REM The debugger starts the freshly built binary in the build folder, so
 REM the game data has to be visible there too. Copies keep it in sync.
@@ -608,8 +602,10 @@ if defined ARGS (set "ARGS=!ARGS! %1") else set "ARGS=%1"
 shift
 goto rs_collect
 :rs_run
-echo ==> %DESC%
->>"%LOG%" echo ==> %DESC%
+REM The caret escapes the ">" so cmd does not parse "==>" as a redirect
+echo ==^> %DESC%
+>>"%LOG%" echo ==^> %DESC%
+>>"%LOG%" echo $ %ARGS%
 %ARGS% >>"%LOG%" 2>&1
 set "RC=%errorlevel%"
 endlocal & exit /b %RC%

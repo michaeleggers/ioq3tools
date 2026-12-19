@@ -183,14 +183,21 @@ if exist "%SRC_DIR%\build" rmdir /s /q "%SRC_DIR%\build" >nul 2>&1
 
 set "CMAKE_ARGS=-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
 
-set "GEN_ARGS=-G MinGW Makefiles"
-if "%COMPILER%"=="msvc" set "GEN_ARGS=-G Visual Studio !VS_YEAR! -A x64"
+REM The generator name contains spaces, so it must be expanded inside
+REM quotes at the call site (!GEN_NAME! unquoted would split it into
+REM separate arguments and cmake would only see the first word).
+set "GEN_NAME=MinGW Makefiles"
+set "GEN_EXTRA="
+if "%COMPILER%"=="msvc" (
+    set "GEN_NAME=Visual Studio !VS_YEAR!"
+    set "GEN_EXTRA=-A x64"
+)
 if "%COMPILER%"=="gcc" set "CMAKE_ARGS=!CMAKE_ARGS! -DCMAKE_BUILD_TYPE=!BUILD_TYPE!"
 
 if defined SDL2_DIR (
-    call :run_step "Configuring build..." cmake -S "%SRC_DIR%" -B "%SRC_DIR%\build" !GEN_ARGS! !CMAKE_ARGS! "-DCMAKE_PREFIX_PATH=!SDL2_DIR!"
+    call :run_step "Configuring build..." cmake -S "%SRC_DIR%" -B "%SRC_DIR%\build" -G "!GEN_NAME!" !GEN_EXTRA! !CMAKE_ARGS! "-DCMAKE_PREFIX_PATH=!SDL2_DIR!"
 ) else (
-    call :run_step "Configuring build..." cmake -S "%SRC_DIR%" -B "%SRC_DIR%\build" !GEN_ARGS! !CMAKE_ARGS!
+    call :run_step "Configuring build..." cmake -S "%SRC_DIR%" -B "%SRC_DIR%\build" -G "!GEN_NAME!" !GEN_EXTRA! !CMAKE_ARGS!
 )
 if errorlevel 1 (
     call :die "CMake configure failed. See the log file."

@@ -19,6 +19,7 @@ set -u
 TITLE="ioquake3 Installer"
 IOQ3_REPO="https://github.com/ioquake/ioq3.git"
 PATCH_URL="https://files.ioquake3.org/quake3-latest-pk3s.zip"
+DEMO_URL="https://pythno.org/blog/posts/quake3_modding_quickstart/q3arena_demo/pak0.pk3"
 EULA_PAGE="https://ioquake3.org/extras/patch-data/"
 RETAIL_PAK0_MD5="1197ca3df1e65f3c380f8abc10ca43bf"
 
@@ -473,19 +474,45 @@ Do you agree to the id Software EULA?"; then
     die "You must accept the EULA to download the patch data."
 fi
 
-# --- Retail pak0 ---
-PAK0="$(pick_file "Select pak0.pk3 from your Quake III Arena CD")" || die "No pak0.pk3 selected."
-[ -f "$PAK0" ] || die "File not found: $PAK0"
-
-PAK0_MD5="$(md5_of "$PAK0")"
-if [ "$PAK0_MD5" != "$RETAIL_PAK0_MD5" ]; then
-    if ! ask_yesno "This pak0.pk3 does not match the known retail version (MD5 differs).
-It may be damaged, a demo pak or a localized version.
-
-Continue anyway?"; then
-        die "Aborted."
-    fi
+# --- Retail pak0 or demo pak0 ---
+USE_RETAIL_PAK0=0
+if ask_choice "Install retail pak0 or demo pak0?
+    " "Retail" "Demo"; then
+    USE_RETAIL_PAK0=1
 fi
+
+# Use retail pak0
+if [ "$USE_RETAIL_PAK0" = "1" ]; then
+    PAK0="$(pick_file "Select pak0.pk3 from your Quake III Arena CD")" || die "No pak0.pk3 selected."
+    [ -f "$PAK0" ] || die "File not found: $PAK0"
+
+    PAK0_MD5="$(md5_of "$PAK0")"
+    if [ "$PAK0_MD5" != "$RETAIL_PAK0_MD5" ]; then
+        if ! ask_yesno "This pak0.pk3 does not match the known retail version (MD5 differs).
+    It may be damaged, a demo pak or a localized version.
+
+    Continue anyway?"; then
+            die "Aborted."
+        fi
+    fi
+else # use demo pak0
+    TMP_DL="$(mktemp -d)"
+    run_step "Downloading demo pak0..." \
+        curl -fL -o "$TMP_DL/pak0.pk3" "$DEMO_URL" \
+        || die "Downloading the demo pak0 failed."
+
+    # Copy baseq3/pak1..pak8 wherever they are inside the zip
+    copied=0
+    while IFS= read -r f; do
+        name="$(basename "$f" | tr '[:upper:]' '[:lower:]')"
+        if [ "$name" = "pak0.pk3" ]; then
+            echo "copying ${f} to ${INSTALL_DIR}/baseq3/${name}"
+            cp "$f" "$INSTALL_DIR/baseq3/$name" || die "Copying $name failed."
+            copied=$((copied + 1))
+        fi
+    done < <(find "$TMP_DL/pak0.pk3" -ipath "*baseq3/pak*.pk3")
+    [ "$copied" -ge 1 ] || die "Expected pak0, found $copied."
+fi # USE_RETIAL_PAK0 = 1
 
 # --- Install location ---
 PARENT="$(pick_dir "Choose where to install ioquake3 (a folder 'ioquake3' is created inside)")" \
@@ -564,6 +591,7 @@ while IFS= read -r f; do
     name="$(basename "$f" | tr '[:upper:]' '[:lower:]')"
     if [ "$name" != "pak0.pk3" ]; then
         cp "$f" "$INSTALL_DIR/baseq3/$name" || die "Copying $name failed."
+        echo "copy ${f} to ${INSTALL_DIR}/baseq3/${name}"
         copied=$((copied + 1))
     fi
 done < <(find "$TMP_DL/unpacked" -ipath "*baseq3/pak*.pk3")

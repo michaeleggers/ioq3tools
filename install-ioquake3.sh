@@ -474,6 +474,17 @@ Do you agree to the id Software EULA?"; then
     die "You must accept the EULA to download the patch data."
 fi
 
+# --- Install location ---
+PARENT="$(pick_dir "Choose where to install ioquake3 (a folder 'ioquake3' is created inside)")" \
+    || die "No install folder selected."
+INSTALL_DIR="${PARENT%/}/ioquake3"
+if [ "$DEBUG_MODE" = "1" ]; then
+    SRC_DIR="$INSTALL_DIR/source"
+else
+    SRC_DIR="$INSTALL_DIR/.source/ioq3"
+fi
+mkdir -p "$INSTALL_DIR/baseq3" || die "Cannot create $INSTALL_DIR"
+
 # --- Retail pak0 or demo pak0 ---
 USE_RETAIL_PAK0=0
 if ask_choice "Install retail pak0 or demo pak0?
@@ -501,29 +512,13 @@ else # use demo pak0
         curl -fL -o "$TMP_DL/pak0.pk3" "$DEMO_URL" \
         || die "Downloading the demo pak0 failed."
 
-    # Copy baseq3/pak1..pak8 wherever they are inside the zip
-    copied=0
-    while IFS= read -r f; do
-        name="$(basename "$f" | tr '[:upper:]' '[:lower:]')"
-        if [ "$name" = "pak0.pk3" ]; then
-            echo "copying ${f} to ${INSTALL_DIR}/baseq3/${name}"
-            cp "$f" "$INSTALL_DIR/baseq3/$name" || die "Copying $name failed."
-            copied=$((copied + 1))
-        fi
-    done < <(find "$TMP_DL/pak0.pk3" -ipath "*baseq3/pak*.pk3")
-    [ "$copied" -ge 1 ] || die "Expected pak0, found $copied."
+    # Copy pak0 to baseq3
+    name="pak0.pk3"
+    echo "${name} is going to be copied to ${INSTALL_DIR}/baseq3/${name}"
+    # cp "$TMP_DL/$name" "$INSTALL_DIR/baseq3/$name" || die "Copying $name failed."
+    PAK0="$TMP_DL/$name"
 fi # USE_RETIAL_PAK0 = 1
 
-# --- Install location ---
-PARENT="$(pick_dir "Choose where to install ioquake3 (a folder 'ioquake3' is created inside)")" \
-    || die "No install folder selected."
-INSTALL_DIR="${PARENT%/}/ioquake3"
-if [ "$DEBUG_MODE" = "1" ]; then
-    SRC_DIR="$INSTALL_DIR/source"
-else
-    SRC_DIR="$INSTALL_DIR/.source/ioq3"
-fi
-mkdir -p "$INSTALL_DIR/baseq3" || die "Cannot create $INSTALL_DIR"
 
 # --- Dependencies ---
 if [ "$OS" = "Darwin" ]; then

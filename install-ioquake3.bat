@@ -186,10 +186,11 @@ set "CMAKE_ARGS=-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
 REM The generator name contains spaces, so it must be expanded inside
 REM quotes at the call site (!GEN_NAME! unquoted would split it into
 REM separate arguments and cmake would only see the first word).
+REM TODO: Visual Stdio '17': the '17' is hard coded for now.
 set "GEN_NAME=MinGW Makefiles"
 set "GEN_EXTRA="
 if "%COMPILER%"=="msvc" (
-    set "GEN_NAME=Visual Studio !VS_YEAR!"
+    set "GEN_NAME=Visual Studio 17 !VS_YEAR!"
     set "GEN_EXTRA=-A x64"
 )
 if "%COMPILER%"=="gcc" set "CMAKE_ARGS=!CMAKE_ARGS! -DCMAKE_BUILD_TYPE=!BUILD_TYPE!"
@@ -249,7 +250,9 @@ if errorlevel 1 (
     exit /b 1
 )
 
-call :run_step "Unpacking point release paks..." powershell -NoProfile -Command "Expand-Archive -LiteralPath '%TMP_DL%\patch.zip' -DestinationPath '%TMP_DL%\unpacked' -Force"
+set "PS_ZIP=%TMP_DL%\patch.zip"
+set "PS_DEST=%TMP_DL%\unpacked"
+call :run_step "Unpacking point release paks..." powershell -NoProfile -Command "Expand-Archive -LiteralPath $env:PS_ZIP -DestinationPath $env:PS_DEST -Force"
 if errorlevel 1 (
     call :die "Unpacking the patch data failed."
     exit /b 1
@@ -305,7 +308,10 @@ call :ask_choice "Create a desktop launcher (clickable icon)?" "Yes" "No"
 if errorlevel 1 goto skip_launcher
 
 set "DESKTOP_LAUNCHER=1"
-powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $lnk = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\ioquake3.lnk'); $lnk.TargetPath = '!INSTALL_DIR!\ioquake3.exe'; $lnk.WorkingDirectory = '!INSTALL_DIR!'; $icon = '!SRC_DIR!\misc\quake3.ico'; if (Test-Path $icon) { $lnk.IconLocation = $icon }; $lnk.Save()" >nul 2>&1
+set "PS_TARGET=!INSTALL_DIR!\ioquake3.exe"
+set "PS_WORKDIR=!INSTALL_DIR!"
+set "PS_ICON=!SRC_DIR!\misc\quake3.ico"
+powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $lnk = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\ioquake3.lnk'); $lnk.TargetPath = $env:PS_TARGET; $lnk.WorkingDirectory = $env:PS_WORKDIR; if (Test-Path $env:PS_ICON) { $lnk.IconLocation = $env:PS_ICON }; $lnk.Save()" >nul 2>&1
 
 :skip_launcher
 
@@ -376,10 +382,14 @@ if "%ANS%"=="2" exit /b 1
 exit /b 0
 
 REM Sets PICKED to the chosen folder (empty on cancel)
+REM User data (prompt, output path) goes through environment variables so
+REM spaces, apostrophes and parentheses in it cannot scramble the PS code.
 :pick_dir
 set "PICKED="
 set "TMPF=%TEMP%\ioq3-pickdir-%RANDOM%.txt"
-powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '%~1'; if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath | Out-File -FilePath '%TMPF%' -Encoding ascii -NoNewline }"
+set "PS_PROMPT=%~1"
+set "PS_TMPF=%TMPF%"
+powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $env:PS_PROMPT; if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath | Out-File -FilePath $env:PS_TMPF -Encoding ascii -NoNewline }"
 if exist "%TMPF%" set /p PICKED=<"%TMPF%"
 del "%TMPF%" >nul 2>&1
 exit /b 0
@@ -388,7 +398,9 @@ REM Sets PICKED to the chosen file (empty on cancel)
 :pick_file
 set "PICKED="
 set "TMPF=%TEMP%\ioq3-pickfile-%RANDOM%.txt"
-powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Title = '%~1'; $f.Filter = 'Quake 3 pak files (*.pk3)|*.pk3|All files (*.*)|*.*'; if ($f.ShowDialog() -eq 'OK') { $f.FileName | Out-File -FilePath '%TMPF%' -Encoding ascii -NoNewline }"
+set "PS_PROMPT=%~1"
+set "PS_TMPF=%TMPF%"
+powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.OpenFileDialog; $f.Title = $env:PS_PROMPT; $f.Filter = 'Quake 3 pak files (*.pk3)|*.pk3|All files (*.*)|*.*'; if ($f.ShowDialog() -eq 'OK') { $f.FileName | Out-File -FilePath $env:PS_TMPF -Encoding ascii -NoNewline }"
 if exist "%TMPF%" set /p PICKED=<"%TMPF%"
 del "%TMPF%" >nul 2>&1
 exit /b 0
@@ -396,7 +408,8 @@ exit /b 0
 REM Sets MD5 to the file's MD5 hash (lowercase)
 :md5
 set "MD5="
-for /f "usebackq" %%h in (`powershell -NoProfile -Command "(Get-FileHash -Algorithm MD5 -LiteralPath '%~1').Hash.ToLower()"`) do set "MD5=%%h"
+set "PS_FILE=%~1"
+for /f "usebackq" %%h in (`powershell -NoProfile -Command "(Get-FileHash -Algorithm MD5 -LiteralPath $env:PS_FILE).Hash.ToLower()"`) do set "MD5=%%h"
 exit /b 0
 
 REM Detects the compiler. Sets COMPILER (msvc or gcc) and VS_YEAR.
@@ -487,7 +500,9 @@ if errorlevel 1 (
     call :die "Downloading SDL2 failed. Get it manually from https://libsdl.org/download-2.0.php"
     exit /b 1
 )
-call :run_step "Unpacking SDL2..." powershell -NoProfile -Command "Expand-Archive -LiteralPath '%TEMP%\ioq3-sdl2.zip' -DestinationPath '%SDL2_DIR%' -Force"
+set "PS_ZIP=%TEMP%\ioq3-sdl2.zip"
+set "PS_DEST=%SDL2_DIR%"
+call :run_step "Unpacking SDL2..." powershell -NoProfile -Command "Expand-Archive -LiteralPath $env:PS_ZIP -DestinationPath $env:PS_DEST -Force"
 set "SDL2_RC=%errorlevel%"
 del "%TEMP%\ioq3-sdl2.zip" >nul 2>&1
 if not "%SDL2_RC%"=="0" (

@@ -16,8 +16,14 @@ Of course, if you just want to play the game, this script is also handy.
 This script downloads [ioquake3](https://github.com/ioquake/ioq3) sources, compiles them in either
 Release or Debug mode, downloads the point 1.32 release patch paks
 from [https://files.ioquake3.org/quake3-latest-pk3s.zip](https://files.ioquake3.org/quake3-latest-pk3s.zip)
-and puts them in the local directory. You have to, of course, provide your own pak0.pk3 from
-your Quake III Arena CD GOG/Steam release.
+and puts them in the local directory. 
+
+### Retail vs. Demo
+If you have a purchased QIII Arena game then you can select to install the pak0.pk3 from
+your release version.
+
+If you don't own the game you can select to install the demo version and the script
+will automatically download the demo pak0.pk3 for you.
 
 ### Install in Debug mode
 If you selected **Debug** mode the script also create a `.vscode` with `launch.json` and `tasks`

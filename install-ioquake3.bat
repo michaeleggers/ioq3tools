@@ -579,7 +579,8 @@ if "%COMPILER%"=="msvc" (
 >>"!VSDIR!\launch.json" echo                 "+set", "vm_game", "0",
 >>"!VSDIR!\launch.json" echo                 "+set", "vm_cgame", "0",
 >>"!VSDIR!\launch.json" echo                 "+set", "vm_ui", "0",
->>"!VSDIR!\launch.json" echo                 "+set", "fs_homepath", "${workspaceFolder}/%BUILD_SUB%"
+>>"!VSDIR!\launch.json" echo                 "+set", "fs_homepath", "${workspaceFolder}/%BUILD_SUB%",
+>>"!VSDIR!\launch.json" echo                 "+set", "fs_basepath", "${workspaceFolder}/../",
 >>"!VSDIR!\launch.json" echo             ],
 >>"!VSDIR!\launch.json" echo             "cwd": "${workspaceFolder}/%BUILD_SUB%",
 >>"!VSDIR!\launch.json" echo             "preLaunchTask": "Build ioquake3 (Debug)"

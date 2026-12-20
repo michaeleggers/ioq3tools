@@ -1,4 +1,4 @@
-# ioquake3 installer script for MacOS and Linux
+# ioquake3 installer script for Linux/MacOS/Windows
 
 ## Why
 
@@ -11,6 +11,19 @@ I still recommend reading the blogpost (if you want to mod the game) because
 it explains *how* thinks work (it is not hard).
 
 Of course, if you just want to play the game, this script is also handy.
+
+## Prerequisites
+You need to have installed **curl** and **cmake** on your system.
+Usually curl is shipped with Linux/MacOS and even on Windows.
+cmake has to be installed by yourself. Check out the
+instructions for your system [here](https://cmake.org/download/).
+On Linux and MacOS it is worth using your package manager or homebrew
+respectively, though.  
+
+Furthermore, if you want to debug the game using VScode you need to
+install that as well.  
+
+On Windows you also can debug using the Visual Studio IDE.
 
 ## How it works
 This script downloads [ioquake3](https://github.com/ioquake/ioq3) sources, compiles them in either

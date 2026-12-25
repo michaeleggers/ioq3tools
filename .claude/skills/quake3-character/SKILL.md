@@ -1,7 +1,7 @@
 ---
 name: quake3-character
 description: Rig and animate any humanoid mesh as a Quake 3 Arena player model - splits it into head/upper/lower, builds the skeleton, weights, tags and all 25 player animations, exports MD3 + pk3 and tests it in ioquake3. Use when the user wants a character in Quake 3, ioquake3, OpenArena, or as an MD3 player model.
-license: GPLv2
+license: GPL-3.0-or-later
 metadata:
   author: local
   version: "1.0.0"

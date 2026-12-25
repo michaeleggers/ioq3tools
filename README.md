@@ -69,6 +69,11 @@ blender --command extension build --source-dir blender/q3_player_export --output
 The character has to stand in a T- or A-pose and needs UVs and textures.
 The in-game test also needs [gamescope](https://github.com/ValveSoftware/gamescope) (Linux) and Python with Pillow.
 
+# How MD3 works website
+`md3-explained/index.html` is an interactive page about the player model format. Open it in a browser, no server needed.
+You can edit tags, skins, `animation.cfg` and the raw bytes of a character and see the result, or open your own `.pk3`.
+See [its README](md3-explained/README.md). The character shown is from the Quake III Arena demo and belongs to id Software.
+
 # Use of AI
 A majority of this the code in this repo has been written by local AI (Qwen4) and bit of claude-code.
 I value manual programming, though, and people (rightfully) may not feel ok using

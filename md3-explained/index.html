@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How MD3 works</title>
+<meta name="claude:search" content="Interactive explainer of the Quake III Arena MD3 player model format. A real character from the demo runs in a 3D view while the reader edits its skin files, tags, animation.cfg and raw bytes and sees the model change. Dark red stage beside a light text column. Also an MD3 viewer that opens pk3 files.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<header>
+  <h1>How a Quake III character is put together</h1>
+  <p>An MD3 player is not one model. It is three models, a few invisible attachment points and some small text files. The character here is loaded from the original game files, and everything you change is written into those files in memory and read again the way the game does it.</p>
+  <nav class="scroll" aria-label="Sections"><a href="#parts">Parts</a><a href="#tags">Tags</a><a href="#skin">Skin</a><a href="#animation">Animation</a><a href="#vertices">Vertices</a><a href="#bytes">Bytes</a><a href="#faults">Faults</a><a href="#own">Your model</a></nav>
+</header>
+
+<section id="parts">
+  <h2>Three files, three parts</h2>
+  <p>The body is cut at the waist and at the neck. That way the legs can run while the torso reloads, and the head can look around by itself. The weapon is one more model, held by the torso.</p>
+  <label class="slide" for="explode">Pull apart <input id="explode" type="range" min="0" max="1" step="0.01" value="0"></label>
+  <div id="partlist"></div>
+  <div class="pair">
+    <label class="slide" for="aimT">Turn torso <input id="aimT" type="range" min="-60" max="60" value="0"></label>
+    <label class="slide" for="aimH">Turn head <input id="aimH" type="range" min="-60" max="60" value="0"></label>
+  </div>
+  <p>The game turns the parts while you aim, on top of the animation. That is why the cuts at waist and neck should be round and overlap a little: every angle has to look closed.</p>
+  <p class="note">Players also come with <code>lower_1.md3</code> and <code>lower_2.md3</code>, and the same for the other parts. They are copies with fewer triangles for characters far away.</p>
+</section>
+
+<section id="tags">
+  <h2>Tags hold the parts together</h2>
+  <p>A tag is a named point with a direction, stored once for every animation frame. The legs contain <code>tag_torso</code>. The game looks up that name, takes the position and direction for the current frame, and draws the torso there. The same step repeats up the body.</p>
+  <ol class="chain" id="chain"></ol>
+  <p>Move a tag and everything above it follows:</p>
+  <div class="tabs" id="tagtabs" role="group" aria-label="Tag"></div>
+  <div class="pair" id="tagsliders"></div>
+  <div class="row">
+    <label for="tagname">Tag name <input id="tagname" type="text" maxlength="63" spellcheck="false" autocomplete="off"></label>
+    <label class="check" for="tagone"><input id="tagone" type="checkbox"> Change only the current frame</label>
+    <button id="tagreset">Reset tag</button>
+  </div>
+  <p>Rename the tag, even by one letter, and the game no longer finds it. It gives no warning. It uses “no offset, no rotation” instead, so the part drops to the origin of its parent.</p>
+  <figure><figcaption>The tag as stored for the current frame</figcaption><pre id="tagread"></pre></figure>
+  <p>The torso model itself is stored around its own zero point, the waist. The head is stored around the neck. If you export the whole body in one coordinate system, each part is moved twice.</p>
+</section>
+
+<section id="skin">
+  <h2>The .skin file picks the textures</h2>
+  <p>Each MD3 is made of surfaces, meshes with a name. A <code>.skin</code> file has one line per surface: the name, a comma, the texture. There is one file for each of the three parts, and changing them gives a new look without touching the model.</p>
+  <div class="tabs" id="skinsets" role="group" aria-label="Skin set"></div>
+  <div class="tabs parts" id="skintabs" role="group" aria-label="Skin file"></div>
+  <label class="file" for="skintext" id="skinfile"></label>
+  <textarea id="skintext" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+  <div class="split">
+    <div><h3>How the game reads it</h3><ul class="read" id="skinread"></ul><h3>Textures you can use</h3><div class="chips" id="texlist"></div></div>
+    <figure><canvas id="uv" width="512" height="512"></canvas><figcaption>The surfaces of this part, laid flat on the texture. These coordinates are in the MD3 and are the same for all frames.</figcaption></figure>
+  </div>
+  <p class="strong">A skin file contains no positions. Lines with <code>tag_</code> look as if they did something, but the game skips them. Delete them and nothing moves. Offsets are in the tags of the <code>.md3</code>.</p>
+  <p>Two habits of the game are useful to know. Skins say <code>.tga</code> although the file is often a <code>.jpg</code>: if there is no TGA, the game tries the JPG. And the texture can also be the name of a shader script. The <code>krusade</code> set uses two: one shows moving flames through the transparent areas, the other, <code>null</code>, makes the cigar invisible.</p>
+</section>
+
+<section id="animation">
+  <h2>One long film, cut by animation.cfg</h2>
+  <p>MD3 has no bones. All animations sit one after another in a single row of frames, and every frame holds the complete shape. The text file <code>animation.cfg</code> says which frames belong to which move. Choose one, or press a block below.</p>
+  <div class="pair">
+    <label for="legsAnim">Legs play <select id="legsAnim"></select></label>
+    <label for="torsoAnim">Torso plays <select id="torsoAnim"></select></label>
+  </div>
+  <div id="film"></div>
+  <p id="filmtext"></p>
+  <div class="row">
+    <button id="play2">Pause</button><button id="back1">Frame back</button><button id="fwd1">Frame forward</button>
+    <label class="check" for="lerp"><input id="lerp" type="checkbox" checked> Blend between frames</label>
+  </div>
+  <p>The files store only 15 to 21 frames per second. The game mixes two neighbouring frames, for vertices and tags alike, so it looks smooth at any speed. Turn blending off to see what is really stored.</p>
+  <label class="file" for="cfgtext">animation.cfg: first frame, number of frames, looping frames, frames per second</label>
+  <textarea id="cfgtext" rows="12" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+  <div class="row"><button id="cfgreset">Reset animation.cfg</button><span id="cfgstate"></span></div>
+  <p>The names after <code>//</code> are only comments. The game knows the 25 moves by their order. Lines before the numbers set the character: <code>sex</code>, <code>footsteps</code>, and <code>headoffset</code>, which only shifts the head picture in the status bar, not the model.</p>
+</section>
+
+<section id="vertices">
+  <h2>A vertex takes eight bytes</h2>
+  <p>Six bytes for the position and two for the direction of the light. Slide through the vertices of the legs and watch the numbers while the animation plays.</p>
+  <label class="slide" for="vert">Vertex <input id="vert" type="range" min="0" max="1" value="0"></label>
+  <div class="scroll"><div id="vertread"></div></div>
+  <p>Positions are whole numbers in steps of 1/64 unit, which limits a model to about 512 units in every direction. With only 1/64 precision, slow movements can shimmer, which is the well-known MD3 wobble. The direction is two angles with 256 steps each.</p>
+  <p id="sizesum"></p>
+  <div class="tabs" id="shade" role="group" aria-label="Show surface as"></div>
+</section>
+
+<section id="bytes">
+  <h2>The file, byte by byte</h2>
+  <p>An MD3 is a header followed by lists. The header says how many entries each list has and at which byte it starts. Pick a block, step through its entries and change any number. The model on the stage is read from these bytes.</p>
+  <div class="tabs parts" id="filetabs" role="group" aria-label="File"></div>
+  <div id="map"></div>
+  <div id="insp">
+    <p id="inspwhat"></p>
+    <div class="row" id="steps"></div>
+    <div class="scroll"><div id="hex"></div></div>
+    <div id="fields"></div>
+    <button id="filereset">Reset this file</button>
+  </div>
+</section>
+
+<section id="faults">
+  <h2>What a broken export looks like</h2>
+  <p>These are common mistakes. Each button makes one of them on the running model.</p>
+  <div id="faultlist"></div>
+</section>
+
+<section id="own">
+  <h2>Look inside your own model</h2>
+  <p>Open a <code>.pk3</code> with a player model, or drop it on the character. It is read in your browser and not uploaded. The other demo characters are in the <a href="https://pythno.org/blog/posts/quake3_modding_quickstart/q3arena_demo/pak0.pk3">demo’s pak0.pk3</a> (46 MB).</p>
+  <div class="row"><label class="btn" for="pk3">Open a pk3<input id="pk3" type="file" accept=".pk3,.zip"></label><label for="who" id="wholabel" hidden>Character <select id="who"></select></label><button id="sarge" hidden>Back to Sarge</button></div>
+  <p id="pk3state" role="status"></p>
+  <p class="note">Shader scripts of your own models are not shown here; surfaces that use one appear with a plain texture or the default one.</p>
+</section>
+<footer><p>Sarge, the machine gun and their textures are from the Quake III Arena demo by id Software and belong to their owners. The behaviour described here was checked against id’s <a href="https://github.com/id-Software/Quake-III-Arena">GPL source release</a>. To start modding, see the <a href="https://pythno.org/blog/posts/quake3_modding_quickstart/">quickstart</a>.</p></footer>
+</main>
+
+<aside id="stage" aria-label="3D view of the character">
+  <canvas id="gl" tabindex="0" aria-label="Character. Drag or use the arrow keys to turn it."></canvas>
+  <canvas id="over"></canvas>
+  <div id="clips"></div>
+  <div id="log" role="status"></div>
+  <div id="bar">
+    <button id="play">Pause</button>
+    <button class="tog" id="tTags" aria-pressed="false">Tags</button>
+    <button class="tog" id="tWire" aria-pressed="false">Wireframe</button>
+    <button class="tog" id="tBox" aria-pressed="false">Bounds</button>
+    <button class="tog" id="tGun" aria-pressed="true">Weapon</button>
+    <button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button>
+    <button id="reset">Reset all</button>
+  </div>
+</aside>
+<script src="md3.js"></script>
+<script src="sarge.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

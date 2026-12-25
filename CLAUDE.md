@@ -1,14 +1,16 @@
 # ioq3tools
 
-Tools for Quake 3 Arena modding. Three independent parts:
+Tools for Quake 3 Arena modding. Four parts:
 
 | Path | What |
 |---|---|
 | `install-ioquake3.sh`, `install-ioquake3.bat` | download, build and install ioquake3 into `ioquake3/` (Linux/macOS, Windows). Keep both in step |
 | `blender/q3_player_export/` | Blender 4.4+ add-on: rigged character -> MD3 player model + pk3 |
 | `.claude/skills/quake3-character/` | skill: any humanoid mesh -> rig, 25 animations, pk3, in-game test. Uses the add-on |
+| `md3-explained/` | interactive web page about the MD3 format, plain HTML/JS, no build step. `md3.js` is the format, `app.js` the page |
 
 `ioquake3/` and `*.pk3` are ignored by git. Never commit game data (pak files), it is copyrighted.
+Note that `md3-explained/sarge.js` contains Sarge and the machine gun from the demo pak (`make_data.py` builds it).
 
 To turn a character into a player model, use the `quake3-character` skill; its `SKILL.md` has the workflow and a table of
 problems and fixes. The rest of this file is for changing the code.

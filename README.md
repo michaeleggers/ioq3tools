@@ -70,9 +70,16 @@ The character has to stand in a T- or A-pose and needs UVs and textures.
 The in-game test also needs [gamescope](https://github.com/ValveSoftware/gamescope) (Linux) and Python with Pillow.
 
 # How MD3 works website
-`md3-explained/index.html` is an interactive page about the player model format. Open it in a browser, no server needed.
+`md3-explained/index.html` is an interactive page about the player model format.
 You can edit tags, skins, `animation.cfg` and the raw bytes of a character and see the result, or open your own `.pk3`.
-See [its README](md3-explained/README.md). The character shown is from the Quake III Arena demo and belongs to id Software.
+
+The character comes from the Quake III Arena demo. It belongs to id Software and is not part of this repo, so build it once.
+Download the [demo pak0.pk3](https://pythno.org/blog/posts/quake3_modding_quickstart/q3arena_demo/pak0.pk3) (46 MB), then:
+```
+cd md3-explained
+python3 make_data.py /path/to/pak0.pk3
+```
+This creates `sarge.js`. Now open `index.html` in a browser, no server needed. More in [its README](md3-explained/README.md).
 
 # Use of AI
 A majority of this the code in this repo has been written by local AI (Qwen4) and bit of claude-code.

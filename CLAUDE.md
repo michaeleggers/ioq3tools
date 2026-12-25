@@ -10,7 +10,7 @@ Tools for Quake 3 Arena modding. Four parts:
 | `md3-explained/` | interactive web page about the MD3 format, plain HTML/JS, no build step. `md3.js` is the format, `app.js` the page |
 
 `ioquake3/` and `*.pk3` are ignored by git. Never commit game data (pak files), it is copyrighted.
-Note that `md3-explained/sarge.js` contains Sarge and the machine gun from the demo pak (`make_data.py` builds it).
+Note that `md3-explained/sarge.js` contains Sarge and the machine gun from the demo pak (`make_data.py` builds it), so it is ignored by git too.
 
 To turn a character into a player model, use the `quake3-character` skill; its `SKILL.md` has the workflow and a table of
 problems and fixes. The rest of this file is for changing the code.

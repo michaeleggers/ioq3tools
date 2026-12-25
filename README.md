@@ -48,8 +48,29 @@ and everything works. The paks are installed **local** to the game executables
 and the game uses those by default because I have found it confusing if the gamedata
 is located in a global directory instead. 
 
-## Use of AI
-A majority of this script has been written by local AI (Qwen4) and bit of claude-code.
+# Rig and animate characters in Blender using a Claude Skill and export via MD3 Export Plugin
+
+### Blender add-on
+`blender/q3_player_export` exports a rigged character as a Quake 3 player model (MD3 files, skins,
+`animation.cfg`, packed as a `.pk3`). It needs Blender 4.4 or newer. To install it, open
+*Edit > Preferences > Get Extensions > Install from Disk* and choose
+`.claude/skills/quake3-character/assets/q3_player_export-1.1.0.zip`.
+Usage is described in [its README](blender/q3_player_export/README.md).
+
+After changing the source, rebuild the zip:
+```
+blender --command extension build --source-dir blender/q3_player_export --output-dir .claude/skills/quake3-character/assets
+```
+
+### Claude Code skill
+`.claude/skills/quake3-character` rigs a humanoid mesh, creates all 25 player animations, exports the
+`.pk3` and tests it in ioquake3. Start `claude` in this repository and ask for example:
+*"make character.blend a Quake 3 player called gangster"*.
+The character has to stand in a T- or A-pose and needs UVs and textures.
+The in-game test also needs [gamescope](https://github.com/ValveSoftware/gamescope) (Linux) and Python with Pillow.
+
+# Use of AI
+A majority of this the code in this repo has been written by local AI (Qwen4) and bit of claude-code.
 I value manual programming, though, and people (rightfully) may not feel ok using
 this script because of AI usage. So I wanted to disclose it here.
 

@@ -2,3 +2,4 @@
 .vscode
 *.pk3
 ioquake3
+__pycache__

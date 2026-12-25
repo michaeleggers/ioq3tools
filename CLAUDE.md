@@ -73,5 +73,3 @@ were only seen in Blender; the gesture and crouch-walk were not clearly visible 
 
 Not supported: LOD models, separate red/blue team textures, Team Arena's extra gestures, custom sounds.
 
-Open: the licences do not match. The repository is GPL 2, the add-on manifest says `GPL-3.0-or-later`, `SKILL.md` says MIT.
-Suggestion: `GPL-2.0-or-later` for both. The owner has not decided yet.

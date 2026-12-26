@@ -18,7 +18,7 @@ const builtin = Object.fromEntries(Object.entries(PAK).map(([k, s]) => { const t
 const text = b => { let s = ''; for (const c of b) s += String.fromCharCode(c); return s.replace(/\r/g, ''); };
 let who, files, base, model, broken, tex, skins, skinSets, skinSet, cfg, cfgText, cfgError;
 let edits;                    // changes on top of the original files: {tags, names, patches, shift}
-const view = { az: -0.8, el: 0.13, dist: 138, explode: 0, aimT: 0, aimH: 0, tags: false, wire: false, box: false, gun: true, shade: 'texture', lerp: true };
+const view = { az: -0.8, el: 0.13, dist: 138, explode: 0, aimT: 0, aimH: 0, tags: false, wire: false, box: false, gun: true, shade: 'texture', lerp: true, panX: 0, panY: 0 };
 const play = { on: !matchMedia('(prefers-reduced-motion: reduce)').matches, time: 0, legs: 'LEGS_RUN', torso: 'TORSO_STAND', t0: { legs: 0, torso: 0 } };
 const sel = { tag: ['lower', 0], skin: 'upper', file: 'lower', chunk: 'header', idx: [0, 0], vert: 0, chapter: '' };
 let now = { legs: { f0: 0, f1: 0, t: 0 }, torso: { f0: 0, f1: 0, t: 0 } };
@@ -153,8 +153,11 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 let cam;
 function camera(w, h) {
   const asp = w / h, far = edits.shift ? 1 : 0, D = view.dist * Math.max(1, .82 / asp) * (1 + view.explode * .38 + far * .4) * (h < 430 ? 1.12 : 1), fov = 1 / Math.tan(.3), zn = 4, zf = 900;
-  const back = [Math.cos(view.el) * Math.cos(view.az), Math.cos(view.el) * Math.sin(view.az), Math.sin(view.el)], target = [0, 0, 5 + view.explode * 15 + far * 14 + (h < 430 ? 3 : 0)];
-  const right = norm3(cross([0, 0, 1], back)), up = cross(back, right), eye = target.map((t, i) => t + back[i] * D);
+  const back = [Math.cos(view.el) * Math.cos(view.az), Math.cos(view.el) * Math.sin(view.az), Math.sin(view.el)];
+  const right = norm3(cross([0, 0, 1], back)), up = cross(back, right);
+  const px = view.panX || 0, py = view.panY || 0, target = [0, 0, 5 + view.explode * 15 + far * 14 + (h < 430 ? 3 : 0)];
+  for (let i = 0; i < 3; i++) target[i] += right[i] * px + up[i] * py;
+  const eye = target.map((t, i) => t + back[i] * D);
   const V = [right, up, back].map(r => [...r, -dot(r, eye)]), A = fov / asp, B = (zf + zn) / (zn - zf), C = 2 * zf * zn / (zn - zf);
   const m = new Float32Array(16);
   for (let c = 0; c < 4; c++) { m[c * 4] = A * V[0][c]; m[c * 4 + 1] = fov * (V[1][c]) + (.1 * -V[2][c]); m[c * 4 + 2] = B * V[2][c] + (c === 3 ? C : 0); m[c * 4 + 3] = -V[2][c]; }
@@ -473,7 +476,7 @@ function resetFiles() {
   for (const p of Object.keys(base)) rebuild(p);
 }
 $('reset').onclick = () => {
-  setSkins(skinSets[0]); resetFiles(); Object.assign(view, { explode: 0, aimT: 0, aimH: 0, az: -0.8, el: .13, dist: 138, gun: true, shade: 'texture', lerp: true });
+  setSkins(skinSets[0]); resetFiles(); Object.assign(view, { explode: 0, aimT: 0, aimH: 0, az: -0.8, el: .13, dist: 138, panX: 0, panY: 0, gun: true, shade: 'texture', lerp: true });
   for (const i of ['explode', 'aimT', 'aimH']) $(i).value = 0; $('lerp').checked = true;
   play.legs = 'LEGS_RUN'; play.torso = 'TORSO_STAND'; drawShade(); drawFaults(); toggles(); refresh(true);
 };
@@ -485,11 +488,23 @@ for (const i of ['explode', 'aimT', 'aimH']) $(i).oninput = e => { view[i] = +e.
 const zoom = f => { view.dist = Math.max(40, Math.min(320, view.dist * f)); };
 $('zin').onclick = () => zoom(.85); $('zout').onclick = () => zoom(1.18);
 const turn = (dx, dy) => { view.az -= dx * .01; view.el = Math.max(-1.2, Math.min(1.45, view.el + dy * .01)); };
-let drag = null;
-canvas.onpointerdown = e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
-canvas.onpointermove = e => { if (drag) { turn(e.clientX - drag[0], e.pointerType === 'touch' ? 0 : e.clientY - drag[1]); drag = [e.clientX, e.clientY]; } };
+const pan = (dx, dy) => { const s = view.dist * .002; view.panX -= dx * s; view.panY += dy * s; };
+let drag = null;                                     // {x, y, pan} while a button is held
+canvas.onpointerdown = e => { drag = { x: e.clientX, y: e.clientY, pan: e.button === 1 }; canvas.setPointerCapture(e.pointerId); if (e.button === 1) e.preventDefault(); };
+canvas.onmousedown = e => { if (e.button === 1) e.preventDefault(); };   // no middle-click autoscroll
+canvas.onpointermove = e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) pan(dx, dy); else turn(dx, e.pointerType === 'touch' ? 0 : dy);
+};
 canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
-canvas.addEventListener('wheel', e => { if (e.ctrlKey) { e.preventDefault(); zoom(e.deltaY > 0 ? 1.08 : .92); } }, { passive: false });
+// the wheel over the viewer zooms the model instead of scrolling the page; elsewhere the page scrolls
+$('stage').addEventListener('wheel', e => {
+  e.preventDefault();
+  const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
+  zoom(Math.exp(d * 0.0015));
+}, { passive: false });
 canvas.onkeydown = e => { const k = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, 10], ArrowDown: [0, -10] }[e.key]; if (k) { e.preventDefault(); turn(...k); } };
 // each chapter switches on what it talks about
 const SHOW = { tags: { tags: true }, vertices: { wire: true }, bytes: { wire: true } };

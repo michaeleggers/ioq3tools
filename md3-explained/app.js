@@ -505,16 +505,17 @@ $('stage').addEventListener('wheel', e => {
   const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
   zoom(Math.exp(d * 0.0015));
 }, { passive: false });
-// spacebar over the viewer toggles play/pause instead of scrolling the page
+// over the viewer: spacebar toggles play/pause, '.' and ',' step one frame; the page does not scroll
 let overStage = false;
 $('stage').addEventListener('mouseenter', () => { overStage = true; });
 $('stage').addEventListener('mouseleave', () => { overStage = false; });
 document.addEventListener('keydown', e => {
-  if (e.code !== 'Space' || !overStage) return;
-  const a = document.activeElement;                       // don't steal space from a text field
+  if (!overStage) return;
+  const a = document.activeElement;                       // don't steal keys from a text field
   if (a && (a.isContentEditable || a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden)$/.test(a.type)))) return;
-  e.preventDefault();
-  if (!e.repeat) setPlay(!play.on);
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) setPlay(!play.on); }
+  else if (e.key === '.') { e.preventDefault(); if (!e.repeat) step(1); }
+  else if (e.key === ',') { e.preventDefault(); if (!e.repeat) step(-1); }
 });
 canvas.onkeydown = e => { const k = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, 10], ArrowDown: [0, -10] }[e.key]; if (k) { e.preventDefault(); turn(...k); } };
 // each chapter switches on what it talks about

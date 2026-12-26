@@ -73,6 +73,8 @@ The in-game test also needs [gamescope](https://github.com/ValveSoftware/gamesco
 `md3-explained/index.html` is an interactive page about the player model format.
 You can edit tags, skins, `animation.cfg` and the raw bytes of a character and see the result, or open your own `.pk3`.
 
+Host it yourself (locally) by just clicking the `index.html` or visit: [md3-explained](https://pythno.org/md3-explained).
+
 The character comes from the Quake III Arena demo. It belongs to id Software and is not part of this repo, so build it once.
 Download the [demo pak0.pk3](https://pythno.org/blog/posts/quake3_modding_quickstart/q3arena_demo/pak0.pk3) (46 MB), then:
 ```

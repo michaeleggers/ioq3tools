@@ -505,6 +505,17 @@ $('stage').addEventListener('wheel', e => {
   const d = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
   zoom(Math.exp(d * 0.0015));
 }, { passive: false });
+// spacebar over the viewer toggles play/pause instead of scrolling the page
+let overStage = false;
+$('stage').addEventListener('mouseenter', () => { overStage = true; });
+$('stage').addEventListener('mouseleave', () => { overStage = false; });
+document.addEventListener('keydown', e => {
+  if (e.code !== 'Space' || !overStage) return;
+  const a = document.activeElement;                       // don't steal space from a text field
+  if (a && (a.isContentEditable || a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden)$/.test(a.type)))) return;
+  e.preventDefault();
+  if (!e.repeat) setPlay(!play.on);
+});
 canvas.onkeydown = e => { const k = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, 10], ArrowDown: [0, -10] }[e.key]; if (k) { e.preventDefault(); turn(...k); } };
 // each chapter switches on what it talks about
 const SHOW = { tags: { tags: true }, vertices: { wire: true }, bytes: { wire: true } };

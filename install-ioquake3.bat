@@ -221,7 +221,8 @@ REM  Install engine binaries
 REM ---------------------------------------------------------------------
 
 REM Only the engine and renderers are copied. The game code (qvm) comes
-REM from the paks, so it stays compatible with pure servers.
+REM from the paks, so it stays compatible with pure servers. The menu is
+REM the one exception, see "Menu fix" below.
 set "BINDIR="
 for /f "delims=" %%f in ('dir /b /s "%SRC_DIR%\build\ioquake3.exe" 2^>nul') do if not defined BINDIR set "BINDIR=%%~dpf"
 if not defined BINDIR (
@@ -259,6 +260,21 @@ if defined SDL2DLL (
 ) else (
     call :die "SDL2.dll was not found after the build."
     exit /b 1
+)
+
+REM ---------------------------------------------------------------------
+REM  Menu fix
+REM ---------------------------------------------------------------------
+
+REM The menu in id's pak8 (2002) shows the player models far too big above
+REM 640x480. ioquake3 has fixed that, so pack its freshly built menu. "zz_"
+REM sorts after pak8 and wins. On pure servers the game uses pak8's menu.
+REM "--format=zip" needs its quotes, see CMAKE_ARGS above.
+set "UI_PAK=%INSTALL_DIR%\baseq3\zz_ui_widescreen.pk3"
+call :run_step "Packing the fixed menu..." cmake -E chdir "%SRC_DIR%\build\%BUILD_TYPE%\baseq3" cmake -E tar cf "!UI_PAK!" "--format=zip" vm/ui.qvm
+if errorlevel 1 (
+    del "!UI_PAK!" >nul 2>&1
+    echo WARNING: could not pack the fixed menu; player models will look too big in the menu.
 )
 
 REM ---------------------------------------------------------------------

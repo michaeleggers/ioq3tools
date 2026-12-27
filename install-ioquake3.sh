@@ -552,7 +552,8 @@ run_step "Compiling ioquake3 (this takes a few minutes)..." \
 
 # --- Install engine binaries ---
 # Only the engine and renderers are copied. The game code (qvm) comes from
-# the paks, so it stays compatible with pure servers.
+# the paks, so it stays compatible with pure servers. The menu is the one
+# exception, see "Menu fix" below.
 OUT="$SRC_DIR/build/$BUILD_TYPE"
 [ -d "$OUT" ] || OUT="$SRC_DIR/build"
 
@@ -569,6 +570,16 @@ else
         fi
     done
 fi
+
+# --- Menu fix ---
+# The menu in id's pak8 (2002) shows the player models far too big above
+# 640x480. ioquake3 has fixed that, so pack its freshly built menu. "zz_"
+# sorts after pak8 and wins. On pure servers the game uses pak8's menu.
+UI_PAK="$INSTALL_DIR/baseq3/zz_ui_widescreen.pk3"
+run_step "Packing the fixed menu..." \
+    cmake -E chdir "$SRC_DIR/build/$BUILD_TYPE/baseq3" \
+    cmake -E tar cf "$UI_PAK" --format=zip vm/ui.qvm \
+    || { rm -f "$UI_PAK"; echo "WARNING: could not pack the fixed menu; player models will look too big in the menu."; }
 
 # --- Patch paks ---
 TMP_DL="$(mktemp -d)"

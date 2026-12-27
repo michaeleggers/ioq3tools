@@ -27,5 +27,5 @@ def edit(clips):                       # [(name, fps, loop_frames, [pose per fra
 q3anims.build_anims(body, rig, parts, edit=edit)              # only={"LEGS_WALK"} rebuilds just that clip
 ```
 
-Keep names, order and at least one frame. A user can also edit the baked actions by hand and press Export in the add-on's
-panel (3D View sidebar, Quake 3); do not rebuild afterwards, that replaces the actions.
+Keep names, order and at least one frame. A user can also edit the baked actions by hand with the control rig
+(`controls.md`) and press Export in the add-on's panel; do not rebuild afterwards, that replaces the actions.

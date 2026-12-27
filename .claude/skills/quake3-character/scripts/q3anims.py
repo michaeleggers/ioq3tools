@@ -10,6 +10,8 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
+import q3controls
+
 V = Vector
 TAU = math.tau
 sin, cos, pi, rad = math.sin, math.cos, math.pi, math.radians
@@ -319,7 +321,7 @@ class Solver:
     def __init__(s, ob, body):
         s.ob, s.b = ob, body
         s.rest = {b.name: b.matrix_local.copy() for b in ob.data.bones}
-        s.par = {b.name: (b.parent.name if b.parent else None) for b in ob.data.bones}
+        s.par = {b.name: q3controls.solver_parent(ob.data.bones, b.name) for b in ob.data.bones}
         L = lambda n: ob.data.bones[n].length
         s.leg = {x: (L(f"thigh.{x}"), L(f"calf.{x}")) for x in "LR"}
         s.arm = {x: (L(f"upperarm.{x}"), L(f"lowerarm.{x}")) for x in "LR"}
@@ -361,6 +363,7 @@ class Solver:
         rp = s.rest["pelvis"]
         M["pelvis"] = Matrix.Translation(rp.translation + D3(q["pF"] * kl, q["pL"] * kl, q["pU"] * kl + s.lift + dz)) \
             @ (R(q["pyaw"], q["ppitch"], q["proll"]) @ rp.to_3x3()).to_4x4()
+        M["torso"] = M["pelvis"]                # the clips move the torso control; the hips on it stay at rest
         for b, k in (("spine_01", "w"), ("spine_02", "s"), ("chest", "c"), ("neck", "n"), ("head", "h")):
             s.fk(M, b, R(q[k + "yaw"], q[k + "pitch"], q[k + "roll"]))
         rs = s.rest["spine_01"]
@@ -501,7 +504,7 @@ class Solver:
 
     def basis(s, M, q, cloth):
         out = {}
-        for b in ("pelvis", "spine_01", "spine_02", "chest", "neck", "head", "clavicle.L", "clavicle.R", "foot_ik.L", "foot_ik.R",
+        for b in ("torso", "spine_01", "spine_02", "chest", "neck", "head", "clavicle.L", "clavicle.R", "foot_ik.L", "foot_ik.R",
                   "knee_pole.L", "knee_pole.R", "hand_ik.L", "hand_ik.R", "elbow_pole.L", "elbow_pole.R"):
             p = s.par[b]
             out[b] = (M[p] @ s.rest[p].inverted() @ s.rest[b]).inverted() @ M[b]
@@ -547,7 +550,7 @@ def write(bag, poses):
             prev = q
             Q.append(q); L.append(p[b].to_translation())
         chans = [("rotation_quaternion", i, [q[i] for q in Q]) for i in range(4)]
-        if b == "pelvis" or "_ik." in b or "_pole." in b:
+        if b == "torso" or "_ik." in b or "_pole." in b:
             chans += [("location", i, [l[i] for l in L]) for i in range(3)]
         for path, i, vals in chans:
             fc = bag.fcurves.new(f'pose.bones["{b}"].{path}', index=i, group_name=b)
@@ -648,6 +651,7 @@ def build_anims(body, ob, parts, edit=None, only=None):
                         ups[f][g] = min(.16 * body.k, ups[f].get(g, 0) - z * 1.3)
         if death:
             prev_dz, prev_up = dz[-1], ups[-1]
+        q3controls.rest_keys(bag)
         act["q3_name"], act["q3_fps"], act["q3_loop"], act["q3_char"] = name, fps, loop, body.name
         act.use_frame_range = True
         act.frame_start, act.frame_end = 0, max(0, len(frames) - 1)

@@ -54,7 +54,7 @@ is located in a global directory instead.
 `blender/q3_player_export` exports a rigged character as a Quake 3 player model (MD3 files, skins,
 `animation.cfg`, packed as a `.pk3`). It needs Blender 4.4 or newer. To install it, open
 *Edit > Preferences > Get Extensions > Install from Disk* and choose
-`.claude/skills/quake3-character/assets/q3_player_export-1.1.0.zip`.
+`.claude/skills/quake3-character/assets/q3_player_export-1.2.0.zip`.
 Usage is described in [its README](blender/q3_player_export/README.md).
 
 After changing the source, rebuild the zip:
@@ -67,6 +67,8 @@ blender --command extension build --source-dir blender/q3_player_export --output
 `.pk3` and tests it in ioquake3. Start `claude` in this repository and ask for example:
 *"make character.blend a Quake 3 player called gangster"*.
 The character has to stand in a T- or A-pose and needs UVs and textures.
+The result also contains a control rig to animate the character by hand (IK/FK switching, foot roll, hands that follow the gun):
+see [controls.md](.claude/skills/quake3-character/references/controls.md). Its buttons are part of the Blender add-on above.
 The in-game test also needs [gamescope](https://github.com/ValveSoftware/gamescope) (Linux) and Python with Pillow.
 
 # How MD3 works website

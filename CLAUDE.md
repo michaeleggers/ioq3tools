@@ -17,9 +17,11 @@ problems and fixes. The rest of this file is for changing the code.
 
 ## Code map
 
-Add-on: `__init__.py` user interface and operators, `export.py` scene -> frames, tags, textures, pk3, `md3.py` binary writer.
+Add-on: `__init__.py` user interface and operators, `export.py` scene -> frames, tags, textures, pk3, `md3.py` binary writer,
+`rig_ui.py` "Character Rig" panel: IK/FK and follow switches that keep the pose.
 
-Skill `scripts/`: `build.py` command line, `q3char.py` measure, cut, rig, weights, tags, `q3anims.py` clips and pose solver,
+Skill `scripts/`: `build.py` command line, `q3char.py` measure, cut, rig, weights, tags, `q3controls.py` control rig (IK/FK,
+foot roll, follow switches, shapes), `q3anims.py` clips and pose solver,
 `q3review.py` contact sheets and numeric check, `q3test.py` plays the pk3 in the real engine.
 
 ## Changing the add-on
@@ -46,7 +48,7 @@ python3 $S/q3test.py OUT/export/zz_NAME.pk3 --engine ioquake3/ioquake3 --out OUT
 ```
 
 - Correct the landmarks in `OUT/NAME.json` between the first two steps (see `SKILL.md`).
-- Then view `OUT/NAME_torso.png`, `_legs`, `_front`, `_deaths` and `OUT/NAME.jpg` (in-game).
+- Then view `OUT/NAME_torso.png`, `_legs`, `_front`, `_deaths`, `_controls` and `OUT/NAME.jpg` (in-game).
 - Blender can exit with 0 after a Python error: search the output for `Traceback` and `PROBLEM`.
 - `OUT` belongs outside the repository. Source .blend files are never modified.
 - After changes to shared code try bodies that differ: one mesh and pre-split, T- and A-pose, facing `-Y` and `+Y`.
@@ -58,6 +60,11 @@ python3 $S/q3test.py OUT/export/zz_NAME.pk3 --engine ioquake3/ioquake3 --out OUT
   frames; the engine subtracts them again.
 - Attack, drop and raise clips have fixed lengths (6, 5, 4 frames), because weapon models are synchronised to them.
 - Any torso clip plays on any leg clip. Arms and their IK targets hang off `spine_01`, never the pelvis or root.
+- `rig_ui.py` finds bones, properties and collections by the names in `q3controls.py`. Change both together.
+- Clips move the `torso` control; `pelvis` only deforms. Every clip must key all switches and passive controls (`rest_keys`),
+  or the clip edited before leaks into it.
+- Drivers must stay "simple expressions", others are blocked until the user allows scripts in the .blend.
+- The knee and elbow poles stand at an angle to the bend plane in the bind pose; FK -> IK has to keep that angle.
 - The cut rings at waist and neck are rigid to their tag's bone, otherwise gaps open.
 - Blender drops custom normals when an armature deforms the mesh. `Seams` in `export.py` gives both sides of a cut the same
   normal; without it a shading line shows.

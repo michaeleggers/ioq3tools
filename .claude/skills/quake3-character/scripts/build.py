@@ -71,6 +71,7 @@ def main(argv):
     q3review.check(body, rig, parts)
     for k, (poses, views, cols, size) in SHEETS.items():
         q3review.sheet(body, rig, parts, poses, os.path.join(out, f"{n}_{k}.png"), views, cols, size)
+    q3review.controls(body, rig, parts, os.path.join(out, f"{n}_controls.png"))
     exporter()
     q3char.setup_export(spec, body, rig, parts, a.sex)
     path = os.path.join(out, n + "_rigged.blend")

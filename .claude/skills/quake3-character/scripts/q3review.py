@@ -184,6 +184,69 @@ def sheet(body, rig, parts, poses, path, views=((.35, -1, .15),), cols=6, size=3
         main.frame_set(keep_frame)
 
 
+def controls(body, rig, parts, path, size=520):
+    """the control shapes drawn over the character: IK set in front and three-quarter view, FK set, hand and foot close-ups"""
+    acts = {a["q3_name"]: a for a in bpy.data.actions if a.get("q3_char") == body.name}
+    ad, sc = rig.animation_data, bpy.context.scene
+    keep = (ad.action, ad.use_nla, sc.frame_current, [(p, p.matrix_basis.copy()) for p in rig.pose.bones])
+    st = Studio(list(parts.values()), size)
+    mats, H = {}, body.height
+
+    def wires(fk, radius):
+        """the shapes as thin tubes; a background Blender cannot draw bone shapes themselves"""
+        old = [o for o in st.made if o.name.startswith("Q3_TMP_wire")]
+        for o in old:
+            st.made.remove(o); me = o.data
+            bpy.data.objects.remove(o, do_unlink=True); bpy.data.meshes.remove(me)
+        bpy.context.view_layer.update()
+        ev, sets = rig.evaluated_get(bpy.context.evaluated_depsgraph_get()), {}
+        for pb in ev.pose.bones:
+            cols = {c.name.split(".")[0] for c in rig.data.bones[pb.name].collections}
+            if pb.custom_shape and not (cols & ({"Arm IK", "Leg IK"} if fk else {"Arm FK", "Leg FK"}) and pb.name[:3] != "toe"):
+                sets.setdefault(tuple(pb.color.custom.normal), []).append(pb)
+        for col, pbs in sets.items():
+            bm = bmesh.new()
+            for pb in pbs:
+                m = body.matrix @ pb.matrix @ Matrix.Scale(pb.length if pb.use_custom_shape_bone_size else 1, 4)
+                me = pb.custom_shape.data
+                for e in me.edges:
+                    p, q = (m @ me.vertices[i].co for i in e.vertices)
+                    d = q - p
+                    if d.length > 1e-7:
+                        bmesh.ops.create_cone(bm, segments=5, radius1=radius, radius2=radius, depth=d.length, matrix=Matrix.Translation(
+                            (p + q) / 2) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4())
+            me = bpy.data.meshes.new("Q3_TMP_wire"); bm.to_mesh(me); bm.free()
+            if col not in mats:
+                mats[col] = bpy.data.materials.new("Q3_TMP_wire"); mats[col].diffuse_color = (*col, 1)
+            me.materials.append(mats[col])
+            st.add("Q3_TMP_wire", me).show_in_front = True
+    try:
+        ad.action, ad.use_nla = None, False
+        for p, _ in keep[3]:
+            p.matrix_basis = Matrix()
+        r, w = body.rot, lambda p: body.matrix @ p
+        q = body.S["L"]
+        c, span = w(V((0, 0, H * .52))), max(H * 1.12, 2.3 * abs(q["fingertip"].x))
+        wires(False, .0022 * H)
+        out = [st.shot(c, r @ V((0, -1, 0)), span), st.shot(c, r @ V((.8, -1, .35)), span)]
+        wires(False, .0008 * H)
+        out += [st.shot(w(q["knuckle"]), r @ V((.5, -1, .5)), H * .28), st.shot(w(q["ball"].lerp(q["ankle"], .5)), r @ V((1, -.7, .6)), H * .30)]
+        wires(True, .0022 * H)
+        out.insert(2, st.shot(c, r @ V((.8, -1, .35)), span))
+        ad.action = acts["TORSO_STAND"]; ad.action_slot = ad.action.slots[0]
+        sc.frame_set(0); st.sc.frame_set(0)
+        wires(False, .0022 * H)
+        out.append(st.shot(c, r @ V((-1, -.8, .3)), span))
+        tile(out, 3, path)
+    finally:
+        ad.action, ad.use_nla = keep[:2]
+        for p, m in keep[3]:
+            p.matrix_basis = m
+        st.close(); sc.frame_set(keep[2])
+        for m in mats.values():
+            bpy.data.materials.remove(m)
+
+
 def check(body, rig, parts):
     """numbers for every clip; prints PROBLEM lines, returns how many"""
     acts = sorted((a for a in bpy.data.actions if a.get("q3_char") == body.name), key=lambda a: a.name)

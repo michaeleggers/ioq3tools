@@ -11,4 +11,7 @@ Blender 4.4+ extension. Sidebar (N) > Quake 3, or File > Export > Quake 3 Player
 Vertices at the waist seam should follow only the `tag_torso` bone, and at the neck seam only the `tag_head` bone;
 otherwise gaps open when the game turns the parts.
 
+Characters rigged by the quake3-character skill also get the panel **Character Rig**: choose a clip, switch arms and legs
+between IK and FK, and choose what hands, feet and knees follow. The pose is kept.
+
 Not covered: LOD models, separate red/blue textures, Team Arena's extra gestures, custom sounds.

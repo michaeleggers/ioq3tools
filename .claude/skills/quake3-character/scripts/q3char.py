@@ -14,6 +14,8 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
 
+import q3controls
+
 V = Vector
 FORWARD = {"-Y": (0, -1, 0), "+Y": (0, 1, 0), "+X": (1, 0, 0), "-X": (-1, 0, 0)}
 SIDE = ("shoulder", "elbow", "wrist", "knuckle", "fingertip", "thumb_base", "thumb_tip",
@@ -408,10 +410,11 @@ def bone_table(b):
         for n, j, d, p in (("knee_pole", "knee", -1, "root"), ("elbow_pole", "elbow", 1, "spine_01")):
             h = q[j] + V((0, d * .5 * k, 0))
             B[f"{n}.{x}"] = (h, h + V((0, d * .08 * k, 0)), p, False)
+    up = q3controls.extend(b, B)
     for n, (h, t, _p, _d) in B.items():
         if (t - h).length < 1e-4 * b.height:
             raise ValueError(f"bone '{n}' has no length: check its landmarks")
-    return B
+    return B, up
 
 
 def make_armature(b, col):
@@ -424,36 +427,23 @@ def make_armature(b, col):
     bpy.context.view_layer.objects.active = ob
     ob.select_set(True)
     bpy.ops.object.mode_set(mode='EDIT')
-    for n, (h, t, p, d) in bone_table(b).items():
+    table, up = bone_table(b)
+    for n, (h, t, _p, d) in table.items():
         e = arm.edit_bones.new(n)
         e.head, e.tail, e.use_deform = h, t, d
-        if p:
-            e.parent = arm.edit_bones[p]
         a = (t - h).normalized()
-        e.align_roll(V((0, -1, 0)) if abs(a.y) < .7 else V((0, 0, 1)))
+        e.align_roll(up.get(n) or (V((0, -1, 0)) if abs(a.y) < .7 else V((0, 0, 1))))
+    for n, (_h, _t, p, _d) in table.items():
+        if p:
+            arm.edit_bones[n].parent = arm.edit_bones[p]
     bpy.ops.object.mode_set(mode='OBJECT')
-    ob.show_in_front = True
-    cols = {k: arm.collections.new(k) for k in ("Controls", "Deform")}
-    ctl = {"root", "pelvis", "spine_01", "spine_02", "chest", "neck", "head", "clavicle", "fingers", "thumb", "toe",
-           "foot_ik", "hand_ik", "knee_pole", "elbow_pole"}
-    for e in arm.bones:
-        if e.name.split(".")[0] in ctl or e.name.startswith("cloth"):
-            cols["Controls"].assign(e)
-            e.color.palette = 'THEME04' if e.name.endswith(".L") else 'THEME01' if e.name.endswith(".R") else 'THEME09'
-        if e.use_deform:
-            cols["Deform"].assign(e)
-    for pb in ob.pose.bones:
-        pb.rotation_mode = 'QUATERNION'
-        pb.lock_scale = (True,) * 3
-        if not (pb.name in ("root", "pelvis") or "_ik." in pb.name or "_pole." in pb.name):
-            pb.lock_location = (True,) * 3
     return ob
 
 
 def add_constraints(ob):
     pb = ob.pose.bones
     for x in "LR":
-        for a, b, tgt, pole, end in (("thigh", "calf", "foot_ik", "knee_pole", "foot"),
+        for a, b, tgt, pole, end in (("thigh", "calf", "MCH_ankle", "knee_pole", "foot"),
                                      ("upperarm", "lowerarm", "hand_ik", "elbow_pole", "hand")):
             c = pb[f"{b}.{x}"].constraints.new('IK')
             c.target = c.pole_target = ob
@@ -490,7 +480,7 @@ def add_constraints(ob):
             err(v)
     bpy.context.view_layer.update()
     rot = max(math.degrees(min(a, math.tau - a)) for a in (pb[e.name].matrix.to_quaternion().rotation_difference(
-        e.matrix_local.to_quaternion()).angle for e in ob.data.bones))
+        e.matrix_local.to_quaternion()).angle for e in ob.data.bones if not e.name.startswith("VIS_")))
     print(f"bind pose error {rot:.3f} deg")
     if rot > .5:
         raise RuntimeError("the IK does not reproduce the bind pose; check the knee/elbow landmarks")
@@ -510,61 +500,78 @@ def allowed(part, bone):
 
 
 def heat(rig, parts, b):
-    """bone heat on one welded copy of the body, so weights are continuous across the cuts"""
+    """bone heat on one welded copy of the body, so weights are continuous across the cuts.
+    Welding the cut rings makes those edges non-manifold, and Blender's solver can refuse the
+    whole mesh for it (or for a defect in one part); then solve each part on its own instead."""
+    segs = [(e.name, e.head_local.copy(), e.tail_local.copy()) for e in rig.data.bones if e.use_deform]
+    inv = b.matrix.inverted()
+
+    def solve(me, tag):
+        tmp = bpy.data.objects.new("Q3_TMP_skin", me)
+        bpy.context.scene.collection.objects.link(tmp)
+        bpy.ops.object.select_all(action='DESELECT')
+        tmp.select_set(True); rig.select_set(True)
+        bpy.context.view_layer.objects.active = rig
+        bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+        names = {g.index: g.name for g in tmp.vertex_groups}
+        data = [(v.co.copy(), {names[g.group]: g.weight for g in v.groups if g.weight > 1e-4}) for v in me.vertices]
+        adj = defaultdict(list)
+        for e in me.edges:
+            x, y = e.vertices
+            adj[x].append(y); adj[y].append(x)
+        bpy.data.objects.remove(tmp, do_unlink=True)
+        empty = [i for i, (_, w) in enumerate(data) if not w]
+        print(f"bone heat {tag}: {len(data)} verts, {len(empty)} not reached")
+        if len(empty) > .3 * len(data):
+            print(f"  bone heat failed on {tag}; distance weights for it. Inspect the shoulders and hips closely.")
+            for _, w in data:
+                w.clear()
+        else:
+            for _ in range(60):
+                left = []
+                for i in empty:
+                    src = [data[j][1] for j in adj[i] if data[j][1]]
+                    if not src:
+                        left.append(i); continue
+                    for w in src:
+                        for k, x in w.items():
+                            data[i][1][k] = data[i][1].get(k, 0) + x / len(src)
+                if len(left) == len(empty):
+                    break
+                empty = left
+        # whatever is still empty (loose pieces, or everything): distance to bones
+        for co, w in data:
+            if w:
+                continue
+            p, d = inv @ co, []
+            for n, h, t in segs:
+                if (n.endswith(".L") and p.x < -.01 * b.k) or (n.endswith(".R") and p.x > .01 * b.k):
+                    continue
+                a = t - h
+                u = max(0, min(1, (p - h).dot(a) / a.length_squared))
+                d.append(((p - (h + a * u)).length + 1e-5, n))
+            d.sort()
+            tot = sum(1 / x ** 4 for x, _ in d[:3])
+            for x, n in d[:3]:
+                w[n] = 1 / x ** 4 / tot
+        return data, len(empty) > .3 * len(data)
+
     bm = bmesh.new()
     for o in parts.values():
         bm.from_mesh(o.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4 * b.height)
     me = bpy.data.meshes.new("Q3_TMP_skin"); bm.to_mesh(me); bm.free()
-    tmp = bpy.data.objects.new("Q3_TMP_skin", me)
-    bpy.context.scene.collection.objects.link(tmp)
-    bpy.ops.object.select_all(action='DESELECT')
-    tmp.select_set(True); rig.select_set(True)
-    bpy.context.view_layer.objects.active = rig
-    bpy.ops.object.parent_set(type='ARMATURE_AUTO')
-    names = {g.index: g.name for g in tmp.vertex_groups}
-    data = [(v.co.copy(), {names[g.group]: g.weight for g in v.groups if g.weight > 1e-4}) for v in me.vertices]
-    adj = defaultdict(list)
-    for e in me.edges:
-        x, y = e.vertices
-        adj[x].append(y); adj[y].append(x)
-    bpy.data.objects.remove(tmp, do_unlink=True); bpy.data.meshes.remove(me)
-    empty = [i for i, (_, w) in enumerate(data) if not w]
-    print(f"bone heat: {len(data)} verts, {len(empty)} not reached")
-    if len(empty) > .3 * len(data):
-        print("  bone heat failed on this mesh; using distance weights. Inspect the shoulders and hips closely.")
-        for _, w in data:
-            w.clear()
-    else:
-        for _ in range(60):
-            left = []
-            for i in empty:
-                src = [data[j][1] for j in adj[i] if data[j][1]]
-                if not src:
-                    left.append(i); continue
-                for w in src:
-                    for k, x in w.items():
-                        data[i][1][k] = data[i][1].get(k, 0) + x / len(src)
-            if len(left) == len(empty):
-                break
-            empty = left
-    # whatever is still empty (loose pieces, or everything): distance to bones
-    segs = [(e.name, e.head_local.copy(), e.tail_local.copy()) for e in rig.data.bones if e.use_deform]
-    inv = b.matrix.inverted()
-    for co, w in data:
-        if w:
-            continue
-        p, d = inv @ co, []
-        for n, h, t in segs:
-            if (n.endswith(".L") and p.x < -.01 * b.k) or (n.endswith(".R") and p.x > .01 * b.k):
-                continue
-            a = t - h
-            u = max(0, min(1, (p - h).dot(a) / a.length_squared))
-            d.append(((p - (h + a * u)).length + 1e-5, n))
-        d.sort()
-        tot = sum(1 / x ** 4 for x, _ in d[:3])
-        for x, n in d[:3]:
-            w[n] = 1 / x ** 4 / tot
+    data, failed = solve(me, "welded")
+    bpy.data.meshes.remove(me)
+    if failed:
+        print("  solving each part on its own")
+        data = []
+        for o in parts.values():
+            bm = bmesh.new(); bm.from_mesh(o.data)
+            me = bpy.data.meshes.new("Q3_TMP_skin"); bm.to_mesh(me); bm.free()
+            d, _ = solve(me, o.name)
+            data += d
+            bpy.data.meshes.remove(me)
     return data
 
 
@@ -668,6 +675,8 @@ def build_rig(spec):
     rig["q3_height"], rig["q3_char"] = body.height, spec["name"]
     skin(rig, parts, body)
     add_constraints(rig)
+    q3controls.add_switches(rig)
+    q3controls.dress(rig, body, parts)
     add_tag(rig, col, "tag_torso", "spine_01", body.C["waist"], QAX)
     add_tag(rig, col, "tag_head", "head", body.C["head"], QAX)
     h = body.hand["R"]                                   # gun: forward = fingers, left = palm normal, up = thumb

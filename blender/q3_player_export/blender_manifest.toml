@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "q3_player_export"
-version = "1.1.0"
+version = "1.2.0"
 name = "Quake 3 Player Export"
 tagline = "Export rigged characters as Quake 3 Arena player models"
 maintainer = "Local build"

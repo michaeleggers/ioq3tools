@@ -8,6 +8,7 @@ from bpy.props import (BoolProperty, CollectionProperty, EnumProperty, FloatProp
 from mathutils import Matrix
 
 from . import export as ex
+from . import rig_ui
 from .md3 import Q3Error
 
 
@@ -306,6 +307,7 @@ classes = (Q3AnimSlot, Q3PlayerSettings, Q3_OT_detect, Q3_OT_assign, Q3_OT_unass
 
 
 def register():
+    rig_ui.register()           # first, so its panel is on top
     for c in classes:
         bpy.utils.register_class(c)
     bpy.types.Scene.q3_player = PointerProperty(type=Q3PlayerSettings)
@@ -320,3 +322,4 @@ def unregister():
     del bpy.types.Scene.q3_player
     for c in reversed(classes):
         bpy.utils.unregister_class(c)
+    rig_ui.unregister()

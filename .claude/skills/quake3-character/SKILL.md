@@ -1,10 +1,10 @@
 ---
 name: quake3-character
-description: Rig and animate any humanoid mesh as a Quake 3 Arena player model - splits it into head/upper/lower, builds the skeleton, weights, tags and all 25 player animations, exports MD3 + pk3 and tests it in ioquake3. Use when the user wants a character in Quake 3, ioquake3, OpenArena, or as an MD3 player model.
+description: Rig and animate any humanoid mesh as a Quake 3 Arena player model - splits it into head/upper/lower, builds the skeleton with an IK/FK control rig for hand animation, weights, tags and all 25 player animations, exports MD3 + pk3 and tests it in ioquake3. Use when the user wants a character in Quake 3, ioquake3, OpenArena, or as an MD3 player model.
 license: GPL-3.0-or-later
 metadata:
   author: local
-  version: "1.0.0"
+  version: "1.1.0"
   domain: animation
   role: specialist
   triggers: quake 3, quake3, q3a, ioquake3, md3, player model, animation.cfg, tag_torso, pk3 character
@@ -38,11 +38,13 @@ Work from the .blend on disk in a background Blender. If the character is only i
 4. **Build**
    `blender -b CHAR.blend --python S/build.py -- build --spec DIR/NAME.json --out DIR --sex m`
 5. **Review** all four sheets (`_torso`, `_legs`, `_front`, `_deaths`) and every `PROBLEM` line. Fix the cause and rebuild; see below.
+   `_controls` shows the animator's controls: rings should surround the body, hand boxes the hands, outlines the soles.
 6. **Play it** (needs ioquake3 with pak0.pk3, which `install-ioquake3.sh` puts in `ioquake3/` of this repo; also gamescope, Pillow; about 15 seconds, no window, user's game folder untouched)
    `python3 S/q3test.py DIR/export/zz_NAME.pk3 --engine ioquake3/ioquake3 --out DIR`
    Read `DIR/NAME.jpg`: weapon in the hand, feet on the ground, all three deaths flat on the floor.
 7. **Hand over**: the `zz_NAME.pk3` (user copies it to `baseq3`, then `/model NAME`, or `addbot NAME`), and the
-   `_rigged.blend` with 25 editable actions. Copy into the game folder only if asked. Say what you did not check.
+   `_rigged.blend` with 25 editable actions and the control rig (IK/FK, foot roll, follow switches). Tell the user that the
+   buttons for it need the add-on from `assets/` installed, 1.2.0 or newer, and give the start from `references/controls.md`. Copy into the game folder only if asked. Say what you did not check.
 
 ## When something looks wrong
 
@@ -56,7 +58,8 @@ Work from the .blend on disk in a background Blender. If the character is only i
 | Skirt or loincloth cut by the legs | add `panels` |
 | Feet slide or float | `heel`, `ball`, `toe`, `floor` |
 | Export: "Image ... cannot be read" | the .blend points to a missing texture; ask the user for it, or remove that image node in the rigged copy |
-| Character is stiff or needs its own style | edit clips through `edit=`, see `references/animation.md` |
+| Character is stiff or needs its own style | edit clips through `edit=`, see `references/animation.md`; by hand: `references/controls.md` |
+| A control is far too big or small, or off the limb | wrong landmarks, or hair and capes in that part; the size limits are in `shapes()` in `q3controls.py` |
 
 ## Rules of the format
 

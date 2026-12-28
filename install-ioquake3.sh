@@ -545,7 +545,9 @@ fi
 # multi-arch handling then stops on an empty CMAKE_OSX_SYSROOT. Patch the
 # platform file down to this machine. Both values are set with a plain set(),
 # so -D on the command line cannot override them. clang also does not always
-# find the SDK by itself, so it is passed explicitly.
+# find the SDK by itself, so it is passed explicitly. The bundled SDL2 dylib
+# is built for macOS 11 as well, and loading it crashes the objc runtime on
+# older systems, so the system SDL2 is used instead.
 CMAKE_EXTRA=""
 if [ "$OS" = "Darwin" ]; then
     MACOS_VERSION="$(sw_vers -productVersion 2>/dev/null)"

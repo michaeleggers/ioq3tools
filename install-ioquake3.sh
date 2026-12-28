@@ -529,6 +529,8 @@ fi
 
 # --- Get source ---
 if [ -d "$SRC_DIR/.git" ]; then
+    # Undo the old macOS patch below, so a pull is not blocked by local changes
+    git -C "$SRC_DIR" checkout -- cmake/platforms/macos.cmake 2>/dev/null
     run_step "Updating ioquake3 source..." git -C "$SRC_DIR" pull --ff-only \
         || die "git pull failed."
 else
@@ -537,13 +539,57 @@ else
         || die "git clone failed."
 fi
 
+# --- Old macOS adaptation ---
+# ioq3 builds universal (arm64 + x86_64) and targets macOS 11. Older systems
+# cannot do that: their clang rejects -mmacosx-version-min=11.0, and CMake's
+# multi-arch handling then stops on an empty CMAKE_OSX_SYSROOT. Patch the
+# platform file down to this machine. Both values are set with a plain set(),
+# so -D on the command line cannot override them. clang also does not always
+# find the SDK by itself, so it is passed explicitly.
+CMAKE_EXTRA=""
+if [ "$OS" = "Darwin" ]; then
+    MACOS_VERSION="$(sw_vers -productVersion 2>/dev/null)"
+    MACOS_MAJOR="${MACOS_VERSION%%.*}"
+    if [ -n "$MACOS_MAJOR" ] && [ "$MACOS_MAJOR" -lt 11 ]; then
+        MACOS_CMAKE="$SRC_DIR/cmake/platforms/macos.cmake"
+        DEPLOY_TARGET="${MACOS_VERSION%.*}"
+        NATIVE_ARCH="$(uname -m)"
+
+        if [ -f "$MACOS_CMAKE" ]; then
+            # [(] and [)] instead of \( \): BSD sed reads the backslash form as a group
+            sed -i.bak "s/^[[:space:]]*set[(]CMAKE_OSX_DEPLOYMENT_TARGET[[:space:]].*[)]$/set(CMAKE_OSX_DEPLOYMENT_TARGET ${DEPLOY_TARGET})/" "$MACOS_CMAKE"
+            sed -i.bak "s/^[[:space:]]*set[(]CMAKE_OSX_ARCHITECTURES[[:space:]].*[)]$/set(CMAKE_OSX_ARCHITECTURES ${NATIVE_ARCH})/" "$MACOS_CMAKE"
+            rm -f "$MACOS_CMAKE.bak"
+        fi
+
+        if ! grep -q "set(CMAKE_OSX_DEPLOYMENT_TARGET ${DEPLOY_TARGET})" "$MACOS_CMAKE"; then
+            die "Could not adapt the build for macOS $MACOS_VERSION.
+ioq3 needs macOS 11 or newer, this machine has $MACOS_VERSION."
+        fi
+
+        SDK_PATH="$(xcrun --show-sdk-path 2>/dev/null)"
+        if [ -z "$SDK_PATH" ]; then
+            # xcrun does not always report the SDK, look for it instead
+            DEV_ROOT="$(xcode-select -p 2>/dev/null)"
+            for d in "$DEV_ROOT"/SDKs/MacOSX*.sdk \
+                     "$DEV_ROOT"/Platforms/MacOSX.platform/Developer/SDKs/MacOSX*.sdk; do
+                [ -d "$d" ] && SDK_PATH="$d"
+            done
+        fi
+        [ -n "$SDK_PATH" ] || die "Could not find the macOS SDK."
+
+        CMAKE_EXTRA="-DCMAKE_OSX_SYSROOT=$SDK_PATH -DUSE_INTERNAL_SDL=OFF"
+        echo "Adapting the build for macOS $MACOS_VERSION: arch $NATIVE_ARCH, target $DEPLOY_TARGET"
+    fi
+fi
+
 # --- Build ---
 # Start from a clean build folder (a stale CMake cache breaks if the folder moved)
 rm -rf "$SRC_DIR/build"
 
-run_step "Configuring build..." \
+run_step "Configuring build... cmake -S $SRC_DIR -B $SRC_DIR/build -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON $CMAKE_EXTRA" \
     cmake -S "$SRC_DIR" -B "$SRC_DIR/build" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
-          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON $CMAKE_EXTRA \
     || die "CMake configure failed."
 
 run_step "Compiling ioquake3 (this takes a few minutes)..." \

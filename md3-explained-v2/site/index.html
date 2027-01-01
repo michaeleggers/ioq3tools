@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MD3 — the Quake 3 model format, explained</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav id="docnav">
+  <a href="#sec-intro">1 · What is MD3?</a>
+  <a href="#sec-layout">2 · File layout</a>
+  <a href="#sec-surfaces">3 · Surfaces &amp; meshes</a>
+  <a href="#sec-tags">4 · Tags</a>
+  <a href="#sec-skins">5 · Shaders &amp; skins</a>
+  <a href="#sec-animation">6 · animation.cfg</a>
+  <a href="#sec-assembly">7 · Assembling a player</a>
+</nav>
+
+<main>
+  <!-- ============================ LEFT: DOCS ============================ -->
+  <div id="doc">
+
+    <section id="sec-intro">
+      <h2>1 · What is MD3?</h2>
+      <p>
+        <b>MD3</b> is the 3D model format of <i>Quake III Arena</i> (and of the engines derived from
+        it, such as ioquake3). Every MD3 file starts with the magic number
+        <code>0x33504449</code> — the bytes <code>"IDP3"</code> — and version <code>15</code>.
+        Models live inside <code>pak0.pk3</code>, a ZIP archive, under
+        <code>models/players/&lt;character&gt;/</code>.
+      </p>
+      <p>
+        A Quake 3 player is <b>not one file</b>. It is three MD3 models plus two sidecar files:
+      </p>
+      <ul>
+        <li><code>head.md3</code> — the head (1 frame, no animation)</li>
+        <li><code>upper.md3</code> — torso + arms, animated by the <b>torso</b> timeline</li>
+        <li><code>lower.md3</code> — legs, animated by the <b>legs</b> timeline</li>
+        <li><code>animation.cfg</code> — text file mapping animation names to frame ranges</li>
+        <li><code>*.skin</code> files — surface&nbsp;→&nbsp;texture maps (the MD3s themselves carry no textures)</li>
+      </ul>
+      <p>The three models are glued together at runtime <b>by tags</b> (section 4 &amp; 7).</p>
+      <div id="intro-name" class="filepath"></div>
+      <div id="intro-files"></div>
+      <p class="dim">
+        The parser powering this page (<code>js/md3.js</code>) is a line-by-line port of the engine's
+        loaders: <code>qfiles.h</code> (structs), <code>tr_model.c</code> (R_LoadMD3),
+        <code>cg_players.c</code> (CG_ParseAnimationFile), <code>tr_image.c</code> (RE_RegisterSkin),
+        <code>tr_image_tga.c</code> (TGA decoder).
+      </p>
+    </section>
+
+    <section id="sec-layout">
+      <h2>2 · File layout</h2>
+      <p>
+        Every MD3 file is a flat sequence of binary chunks. A <b>108-byte header</b> comes first and
+        points at everything else; all offsets are little-endian and absolute from the start of the
+        file (surface-internal offsets are relative to the surface).
+      </p>
+      <div class="inspector">
+        Inspect:
+        <select id="part-select">
+          <option value="head">head.md3</option>
+          <option value="upper" selected>upper.md3</option>
+          <option value="lower">lower.md3</option>
+        </select>
+      </div>
+      <pre class="diagram">
+byte 0    ┌───────────────────────────────────┐
+          │ md3Header_t          (108 bytes)  │  ident, version, name[64],
+          │                                   │  flags, numFrames, numTags,
+          │                                   │  numSurfaces, numSkins,
+          │                                   │  ofsFrames, ofsTags,
+          │                                   │  ofsSurfaces, ofsEnd
+ofsFrames ├───────────────────────────────────┤
+          │ md3Frame_t[numFrames]  (56 B ea)  │  bounds[2][3], localOrigin,
+          │                                   │  radius, name[16]
+ofsTags   ├───────────────────────────────────┤
+          │ md3Tag_t[numFrames×numTags]       │  name[64], origin[3],
+          │               (112 B ea)          │  axis[3][3]   ← one set PER FRAME
+ofsSurfaces ├─────────────────────────────────┤
+          │ md3Surface_t × numSurfaces        │  chained: next = surf + ofsEnd
+          │   md3Triangle_t[numTriangles]     │  3 vertex indexes (12 B)
+          │   md3Shader_t[numShaders]         │  name[64] + shaderIndex (68 B)
+          │   md3St_t[numVerts]               │  u, v floats (8 B) — shared by all frames
+          │   md3XyzNormal_t[numFrames×numVerts] │ xyz int16 ×3 + normal uint16 (8 B)
+ofsEnd    └───────────────────────────────────┘  ofsEnd = file size</pre>
+      <div id="layout-header-table"></div>
+      <h3>First 108 bytes, live</h3>
+      <pre id="layout-hex" class="hexdump"></pre>
+      <p class="dim">
+        Note the two oddities visible in the dump: the ident spells <code>IDP3</code> backwards
+        (it is the uint32 <code>0x33504449</code> read little-endian), and the name field is the
+        model's original path inside the pk3.
+      </p>
+    </section>
+
+    <section id="sec-surfaces">
+      <h2>3 · Surfaces &amp; meshes</h2>
+      <p>
+        Each <code>md3Surface_t</code> is one mesh: a name, a triangle list, a shader list, UV
+        coordinates and — the interesting part — <b>all animation frames of vertex positions</b>.
+        Topology never changes between frames; only vertex positions (and normals) do. That is what
+        makes MD3 animation cheap: playback is just swapping vertex buffers.
+      </p>
+      <p>Vertices are compressed into 8 bytes (<code>md3XyzNormal_t</code>):</p>
+      <ul>
+        <li><b>position</b>: three <code>int16</code> values scaled by <code>1/64</code> (<code>MD3_XYZ_SCALE</code>)</li>
+        <li><b>normal</b>: one <code>uint16</code> in <b>spherical encoding</b> — high byte = latitude,
+            low byte = longitude, each mapped to <code>[0, 2π)</code>; then
+            <code>x = cos(lat)·sin(lng)</code>, <code>y = sin(lat)·sin(lng)</code>, <code>z = cos(lng)</code></li>
+        <li><b>layout</b>: frame-major — frame <code>f</code>, vertex <code>i</code> sits at
+            <code>(f·numVerts + i)·8</code></li>
+        <li><b>UVs</b> (<code>md3St_t</code>) are stored once and shared by every frame</li>
+      </ul>
+      <p>
+        Triangle winding is <b>clockwise around the outward normal</b> (verified empirically against
+        these files). The engine culls <code>GL_FRONT</code> counter-clockwise faces
+        (<code>tr_init.c</code>), so the clockwise ones are the visible ones. This site reverses each
+        triangle's index order for three.js and uses the decoded normals as-is.
+      </p>
+      <div id="surface-table"></div>
+      <h3>Decode demo — vertex 0 of the first surface</h3>
+      <div id="vert-demo" class="demo"></div>
+      <p class="dim">
+        Player-model surfaces are named by body part (<code>u_torso</code>, <code>l_legs</code>,
+        <code>h_head</code>, …) — those names are the keys the <b>skin files</b> look up (section 5).
+      </p>
+    </section>
+
+    <section id="sec-tags">
+      <h2>4 · Tags — the attachment points</h2>
+      <p>
+        A <code>md3Tag_t</code> is a named point in model space with an orientation:
+        <code>name[64]</code>, <code>origin[3]</code> floats, <code>axis[3][3]</code> floats.
+        Tags answer the question <i>"where do I attach thing B to thing A, and how is B rotated?"</i>
+      </p>
+      <p>
+        Two details make tags powerful:
+      </p>
+      <ul>
+        <li><b>Tags are per-frame.</b> The header's <code>numTags</code> counts the tags of <i>one</i>
+          frame; the file stores <code>numFrames × numTags</code> of them. Every animation frame has
+          its own tag transforms — so an attached object (head, weapon) follows the animation exactly.</li>
+        <li><b>The axis matrix orients the child.</b> The engine places a child model on a tag with
+          <code>child.origin = parent.origin + R<sub>parent</sub>·tag.origin</code> and
+          <code>child.axis = R<sub>tag</sub>·R<sub>parent</sub></code>, where <code>R<sub>tag</sub></code>
+          has the tag's <code>axis[0..2]</code> as its columns
+          (<code>CG_PositionRotatedEntityOnTag</code>, <code>cg_ents.c</code>).</li>
+      </ul>
+      <p>
+        In the viewport, tags are drawn as colored triads (X&nbsp;red, Y&nbsp;green, Z&nbsp;blue) at
+        their origins, and each name label sits beside its origin in the tag's own local frame, so it
+        tracks the tag as it moves. Triads and labels keep a <b>constant on-screen size</b> at any zoom and are always drawn <b>on top</b> of the model.
+        <b>Click a tag sphere</b> — or a row below — to inspect it. Turn tags on/off and
+        play an animation: watch <code>tag_weapon</code> ride the hand during
+        <code>TORSO_GESTURE</code>, and <code>tag_torso</code> sway during <code>LEGS_WALK</code>.
+      </p>
+      <div id="tag-table"></div>
+      <div id="tag-detail" class="card"></div>
+      <p class="dim">
+        Skin files deliberately skip entries whose name contains <code>tag_</code> — tags are never
+        textured (section 5). The head model also defines a <code>tag_head</code> at its own origin;
+        the one that matters for assembly is the <b>torso's</b> <code>tag_head</code>.
+        A name can exist on two models (<code>tag_head</code> on head and torso, <code>tag_torso</code>
+        on torso and legs); since the two instances sit at nearly the same world point, the text label
+        is drawn once, on the model the engine reads the tag from. The duplicate still shows its triad
+        and sphere, and clicking it opens the same detail card.
+      </p>
+    </section>
+
+    <section id="sec-skins">
+      <h2>5 · Shaders &amp; skin files — where textures come from</h2>
+      <p>
+        Each surface lists its shaders as <code>md3Shader_t</code> records: <code>name[64]</code> +
+        <code>shaderIndex</code>. In these player models the names are <b>empty strings</b> — the MD3
+        files carry no texture information at all:
+      </p>
+      <p id="skin-shaders" class="dim"></p>
+      <p>
+        Instead, textures are bound at draw time from <b>.skin</b> files — plain text, one
+        <code>surfaceName,texturePath</code> pair per line (comma- or whitespace-separated,
+        <code>//</code> comments allowed). The engine (<code>RE_RegisterSkin</code>,
+        <code>tr_image.c</code>):
+      </p>
+      <ul>
+        <li>reads pairs of tokens; entries whose surface name contains <code>tag_</code> are skipped</li>
+        <li>surface names are matched <b>lowercased</b> (the engine also strips trailing
+          <code>_1</code>/<code>_2</code> level-of-detail suffixes)</li>
+        <li>a surface missing from the skin gets no texture (the engine prints a warning)</li>
+        <li>texture paths written with Windows backslashes
+          (<code>models\players\katsumi\head.tga</code>) are normalized to slashes —
+          the engine tolerates them (<code>tr_image.c</code>: “damn path names”), and
+          without this a backslashed path never matches an entry inside a pak</li>
+      </ul>
+      <p>
+        One more engine quirk this site reproduces: the skin files reference <code>.tga</code> files,
+        but the pk3 actually ships <code>.jpg</code> versions. <code>R_LoadImage</code> probes
+        <code>png / tga / jpg / jpeg / pcx / bmp</code> when the requested extension is missing —
+        the "resolution" column below shows that fallback happening live.
+      </p>
+      <div class="inspector">
+        Pick a skin in the viewport controls (top right) — the textures swap live. Current files:
+      </div>
+      <div id="skin-files" class="skinfiles"></div>
+      <div id="skin-map"></div>
+    </section>
+
+    <section id="sec-animation">
+      <h2>6 · animation.cfg — two timelines in one text file</h2>
+      <p>
+        <code>animation.cfg</code> is plain text. It may start with optional parameters
+        (<code>sex</code>, <code>headoffset x y z</code>, <code>footsteps</code>,
+        <code>fixedlegs</code>, <code>fixedtorso</code>), followed by up to 31 animation entries:
+      </p>
+      <pre class="diagram">firstFrame  numFrames  loopFrames  fps        // name
+90          40         0           20         // TORSO_GESTURE
+161         12         12          20         // LEGS_WALK</pre>
+      <ul>
+        <li><code>numFrames</code> &lt; 0 → the animation plays <b>reversed</b></li>
+        <li><code>loopFrames</code> &gt; 0 → after the intro pass, the last <code>loopFrames</code>
+          frames cycle forever; <code>0</code> → the animation plays once and
+          <b>sticks at its last frame</b> (<code>CG_RunLerpFrame</code>). The viewport's
+          <b>Force loop</b> checkbox overrides that: one-shots replay from frame 0 too</li>
+        <li>entries 25…30 (the CTF flag animations) are optional; missing ones are filled with
+          copies of <code>TORSO_GESTURE</code></li>
+        <li><code>headoffset</code> is a <b>first-person camera</b> offset (<code>cg_draw.c</code>) —
+          it does <i>not</i> move the head model</li>
+      </ul>
+      <p id="anim-params"></p>
+      <div class="callout" id="anim-skip"></div>
+      <p>
+        The engine keeps <b>two independent timelines</b>: <code>torsoAnim</code> drives upper.md3 and
+        <code>legsAnim</code> drives lower.md3 — which is why a player can walk with a stiff torso, or
+        gesture while standing still. In this viewer, picking a torso animation plays the upper body
+        (legs hold <code>LEGS_IDLE</code>); picking a leg animation plays the legs (torso holds
+        <code>TORSO_STAND</code>). The head always follows through <code>tag_head</code>.
+        The six <code>BOTH_*</code> death entries are the exception: on death the server assigns the
+        same animation to <code>legsAnim</code> <i>and</i> <code>torsoAnim</code> (<code>g_combat.c</code>),
+        and the frame skip above only covers the walk/run entries, so the same raw range plays on both
+        models — lower.md3 frames 0…89 are the legs' collapsing poses — and the whole body falls.
+      </p>
+      <h3>Timeline — click a segment to play it</h3>
+      <canvas id="timeline"></canvas>
+      <h3>Parsed entries</h3>
+      <div id="anim-table"></div>
+      <details>
+        <summary>Raw animation.cfg</summary>
+        <pre id="anim-raw" class="rawcfg"></pre>
+      </details>
+    </section>
+
+    <section id="sec-assembly">
+      <h2>7 · Assembling a player from three models</h2>
+      <p>
+        Every frame, <code>CG_AddPlayerEntity</code> (<code>cg_players.c</code>) builds the player as a
+        hierarchy of tag attachments:
+      </p>
+      <pre class="diagram">entity origin (0,0,0)
+   └── legs  = lower.md3
+        └── torso = upper.md3      placed on lower's "tag_torso"
+             └── head = head.md3   placed on upper's "tag_head"
+             └── weapon             placed on upper's "tag_weapon"</pre>
+      <p>The engine code (<code>cg_ents.c</code>):</p>
+      <pre class="code">void CG_PositionRotatedEntityOnTag( refEntity_t *entity, const refEntity_t *parent,
+                                qhandle_t parentModel, char *tagName ) {
+    orientation_t lerped;
+    // lerp the tag between the parent's old and current frame
+    trap_R_LerpTag( &lerped, parentModel, parent->oldframe, parent->frame,
+                    1.0 - parent->backlerp, tagName );
+
+    // origin: parent's origin + tag origin rotated into parent space
+    VectorCopy( parent->origin, entity->origin );
+    for ( i = 0 ; i < 3 ; i++ )
+        VectorMA( entity->origin, lerped.origin[i], parent->axis[i], entity->origin );
+
+    // rotation: R_tag × R_parent
+    MatrixMultiply( entity->axis, lerped.axis, tempAxis );
+    MatrixMultiply( tempAxis, parent->axis, entity->axis );
+}</pre>
+      <p>
+        In matrix form (this viewer, per frame):
+        <code>child.matrix = parent.matrix × translate(tag.origin) × R(tag.axis)</code>,
+        with <code>R</code>'s columns equal to the tag's <code>axis[0..2]</code>. Tags are lerped
+        between the two nearest frames exactly like <code>R_LerpTag</code>.
+      </p>
+      <p>
+        Why three files instead of one? Independent torso/leg timelines, a head that bobs on its own
+        tag, and weapons that attach to the torso — plus per-part skins. The cost: every attachment is
+        a tag lookup, and every frame carries a full copy of every vertex.
+      </p>
+      <h3>Live attachment chain</h3>
+      <div id="assembly-live" class="demo"></div>
+      <p class="dim">
+        Use the <b>Explode</b> slider in the viewport to pull the parts apart — each tag triad stays at
+        its attachment point on the model it belongs to (<code>tag_torso</code> on the legs,
+        <code>tag_head</code>/<code>tag_weapon</code> on the torso), so the separated parts still show
+        exactly where they re-connect.
+      </p>
+    </section>
+
+    <footer>
+      <p>
+        Assets: <code>pak0.pk3</code> from the <i>Quake III Arena</i> demo (id Software). Engine
+        references: ioquake3 source in <code>../source/</code>. Rendering: three.js r128, bundled
+        locally. All parsing happens client-side — no server, no build step.
+        You can also open <b>your own .pk3/.pak</b> from the viewport controls: the ZIP is parsed in
+        the browser and any player characters inside it become selectable.
+      </p>
+    </footer>
+  </div>
+
+  <!-- ============================ RIGHT: VIEWPORT ============================ -->
+  <div id="stage">
+    <div id="viewport-wrap">
+      <canvas id="viewport"></canvas>
+      <div id="hud"></div>
+      <div id="hint">drag&nbsp;=&nbsp;orbit · wheel&nbsp;=&nbsp;zoom · right-drag&nbsp;=&nbsp;pan · click a tag sphere to inspect</div>
+      <div id="error" hidden></div>
+    </div>
+    <div id="controls">
+      <div class="ctrl-row">
+        <div class="ctrl-group grow">
+          <label>Character</label>
+          <div class="btn-row" id="char-buttons">
+            <button data-char="grunt" class="active">grunt</button>
+            <button data-char="major">major</button>
+            <button data-char="sarge">sarge</button>
+            <button data-char="visor">visor</button>
+          </div>
+        </div>
+        <div class="ctrl-group">
+          <label for="skin-select">Skin</label>
+          <select id="skin-select"></select>
+        </div>
+        <div class="ctrl-group grow">
+          <label for="anim-select">Animation (animation.cfg)</label>
+          <select id="anim-select"></select>
+        </div>
+      </div>
+      <div class="ctrl-row">
+        <div class="ctrl-group grow">
+          <label for="pak-input">Your own pak file</label>
+          <div class="btn-row">
+            <button id="pak-open">Open .pk3 / .pak…</button>
+            <select id="pak-char-select" hidden></select>
+          </div>
+          <input type="file" id="pak-input" accept=".pk3,.pak,.zip" hidden>
+        </div>
+        <div id="pak-status" class="dim grow"></div>
+      </div>
+      <div class="ctrl-row">
+        <button id="play-btn" class="primary">⏸ Pause</button>
+        <input type="range" id="scrub" min="0" max="10" step="0.01" value="0" title="scrub timeline">
+        <div class="ctrl-group narrow">
+          <label for="speed">Speed <span id="speed-val">1.0×</span></label>
+          <input type="range" id="speed" min="0.1" max="3" step="0.1" value="1">
+        </div>
+        <label class="toggle" title="replay one-shot animations from frame 0 as well"><input type="checkbox" id="tg-loop"> Force loop</label>
+      </div>
+      <div class="ctrl-row" id="display-row">
+        <label class="toggle"><input type="checkbox" id="tg-tags" checked> Tags</label>
+        <label class="toggle"><input type="checkbox" id="tg-labels" checked> Labels</label>
+        <label class="toggle"><input type="checkbox" id="tg-wire"> Wireframe</label>
+        <label class="toggle"><input type="checkbox" id="tg-normals"> Normals</label>
+        <label class="toggle" title="lit shading (default); off renders the raw texture colors, unaffected by the scene lights"><input type="checkbox" id="tg-shade" checked> Shading</label>
+        <label class="toggle"><input type="checkbox" id="tg-grid" checked> Grid</label>
+        <div class="ctrl-group narrow">
+          <label for="explode">Explode <span id="explode-val">0%</span></label>
+          <input type="range" id="explode" min="0" max="1" step="0.01" value="0">
+        </div>
+        <div class="ctrl-group">
+          <label>Parts</label>
+          <span class="mini-row">
+            <label class="toggle mini"><input type="checkbox" data-part="head" checked> head</label>
+            <label class="toggle mini"><input type="checkbox" data-part="torso" checked> torso</label>
+            <label class="toggle mini"><input type="checkbox" data-part="legs" checked> legs</label>
+          </span>
+        </div>
+        <button id="cam-reset">Reset camera</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="assets/js/three.min.js"></script>
+<script src="js/md3.js"></script>
+<script src="js/pak.js"></script>
+<script src="js/viewer.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
